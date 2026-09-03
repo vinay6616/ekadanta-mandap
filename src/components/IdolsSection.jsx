@@ -27,7 +27,7 @@ export default function IdolsSection() {
                 className="rounded-2xl overflow-hidden bg-white border border-maroon-100 shadow-sm hover:shadow-lg transition-shadow"
               >
                 <div className="relative">
-                  <img src={idol.coverImage} alt={`${idol.year} idol`} className="w-full h-56 object-cover" />
+                  <img src={idol.coverImage} alt={`${idol.year} idol`} className="w-full aspect-[3/4] object-cover" />
                   {idol.status === "upcoming" && (
                     <span className="absolute top-3 right-3 bg-saffron-500 text-white text-xs font-semibold px-2 py-1 rounded-full">
                       Soon
