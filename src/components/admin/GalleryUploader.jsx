@@ -6,7 +6,7 @@ const isVideoUrl = (url) =>
   typeof url === "string" &&
   /\.(mp4|mov|webm|mkv|avi)(?:\?.*)?$/i.test(url);
 
-// value: array of media URLs (images or videos from Cloudinary). onChange(newArray)
+// value: array of image URLs. onChange(newArray)
 export default function GalleryUploader({ value = [], onChange }) {
   const inputRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -20,7 +20,7 @@ export default function GalleryUploader({ value = [], onChange }) {
       onChange([...value, ...urls]);
     } catch (err) {
       console.error(err);
-      alert("Some files could not be uploaded to Cloudinary, try again.");
+      alert("Some images could not be uploaded to Cloudinary, try again.");
     } finally {
       setLoading(false);
       e.target.value = "";
@@ -68,12 +68,12 @@ export default function GalleryUploader({ value = [], onChange }) {
         className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-maroon-100 text-maroon-800 text-sm font-medium hover:bg-maroon-200 disabled:opacity-60"
       >
         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-        {loading ? "Uploading..." : "Add photos / videos"}
+        {loading ? "Uploading..." : "Add photos"}
       </button>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,video/*"
+        accept="image/*"
         multiple
         className="hidden"
         onChange={handleFiles}

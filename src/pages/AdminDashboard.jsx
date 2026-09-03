@@ -7,6 +7,7 @@ import { useContent } from "../context/ContentContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import ImageUploader from "../components/admin/ImageUploader.jsx";
 import GalleryUploader from "../components/admin/GalleryUploader.jsx";
+import VideoUploader from "../components/admin/VideoUploader.jsx";
 import { MESSAGES_KEY } from "../components/FeedbackSection.jsx";
 import { uploadToCloudinary } from "../utils/cloudinaryUpload.js";
 
@@ -299,10 +300,16 @@ export default function AdminDashboard() {
           )}
 
           {tab === "The Gang" && (
-            <Card>
-              <p className="text-sm font-medium text-maroon-700 mb-2">Group photos</p>
-              <GalleryUploader value={content.gang} onChange={(v) => set("gang", v)} />
-            </Card>
+            <div className="space-y-4">
+              <Card>
+                <p className="text-sm font-medium text-maroon-700 mb-2">Group photos</p>
+                <GalleryUploader value={content.gang} onChange={(v) => set("gang", v)} />
+              </Card>
+              <Card>
+                <p className="text-sm font-medium text-maroon-700 mb-2">Group videos</p>
+                <VideoUploader value={content.gangVideos || []} onChange={(v) => set("gangVideos", v)} />
+              </Card>
+            </div>
           )}
 
           {tab === "Members" && (

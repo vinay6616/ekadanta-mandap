@@ -61,6 +61,7 @@ export const defaultContent = {
   ],
 
   gang: [PLACEHOLDER_IMG, PLACEHOLDER_IMG, PLACEHOLDER_IMG, PLACEHOLDER_IMG],
+  gangVideos: [],
 
   members: [
     { id: "m1", name: "Name", role: "Role", photo: PLACEHOLDER_IMG },
