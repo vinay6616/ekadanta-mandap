@@ -48,14 +48,17 @@ export const defaultContent = {
     },
   ],
 
-  auction: {
-    year: "2026",
-    amount: "Rs. 0",
-    wonBy: "",
-    coverImage: PLACEHOLDER_IMG,
-    description:
-      "The auction contribution helps carry the celebration forward - supporting setup, decorations, prizes, and prasadam.",
-  },
+  auctions: [
+    {
+      id: "auc-1",
+      year: "2026",
+      amount: "Rs. 0",
+      wonBy: "",
+      coverImage: PLACEHOLDER_IMG,
+      description:
+        "The auction contribution helps carry the celebration forward - supporting setup, decorations, prizes, and prasadam.",
+    },
+  ],
 
   gang: [PLACEHOLDER_IMG, PLACEHOLDER_IMG, PLACEHOLDER_IMG, PLACEHOLDER_IMG],
 

@@ -260,23 +260,41 @@ export default function AdminDashboard() {
           )}
 
           {tab === "Laddu Auction" && (
-            <Card>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <Field label="Year">
-                  <input className={inputCls} value={content.auction.year} onChange={(e) => set("auction.year", e.target.value)} />
-                </Field>
-                <Field label="Winning amount">
-                  <input className={inputCls} value={content.auction.amount} onChange={(e) => set("auction.amount", e.target.value)} />
-                </Field>
-              </div>
-              <Field label="Won by">
-                <input className={inputCls} value={content.auction.wonBy} onChange={(e) => set("auction.wonBy", e.target.value)} />
-              </Field>
-              <Field label="Description">
-                <textarea className={inputCls} rows={3} value={content.auction.description} onChange={(e) => set("auction.description", e.target.value)} />
-              </Field>
-              <ImageUploader label="Photo" value={content.auction.coverImage} onChange={(v) => set("auction.coverImage", v)} />
-            </Card>
+            <div className="space-y-4">
+              {content.auctions.map((a, i) => (
+                <Card key={a.id} onRemove={() => removeArrayItem("auctions", i)}>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <Field label="Year">
+                      <input className={inputCls} value={a.year} onChange={(e) => setArrayItem("auctions", i, "year", e.target.value)} />
+                    </Field>
+                    <Field label="Winning amount">
+                      <input className={inputCls} value={a.amount} onChange={(e) => setArrayItem("auctions", i, "amount", e.target.value)} />
+                    </Field>
+                  </div>
+                  <Field label="Won by">
+                    <input className={inputCls} value={a.wonBy} onChange={(e) => setArrayItem("auctions", i, "wonBy", e.target.value)} />
+                  </Field>
+                  <Field label="Description">
+                    <textarea className={inputCls} rows={3} value={a.description} onChange={(e) => setArrayItem("auctions", i, "description", e.target.value)} />
+                  </Field>
+                  <ImageUploader label="Photo" value={a.coverImage} onChange={(v) => setArrayItem("auctions", i, "coverImage", v)} />
+                </Card>
+              ))}
+              <AddButton
+                onClick={() =>
+                  addArrayItem("auctions", {
+                    id: uid("auc"),
+                    year: "",
+                    amount: "",
+                    wonBy: "",
+                    coverImage: "",
+                    description: "",
+                  })
+                }
+              >
+                Add auction year
+              </AddButton>
+            </div>
           )}
 
           {tab === "The Gang" && (
