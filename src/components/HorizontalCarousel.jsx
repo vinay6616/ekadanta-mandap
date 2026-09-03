@@ -13,6 +13,7 @@ import React, { useRef, useState, useEffect, useCallback } from "react";
  *   autoDuration — seconds for auto-play (default 8)
  *   cardWidth    — Tailwind class for card width (default "w-36")
  *   onItemClick  — optional (item, index) => void (clickable cards)
+ *   className    — optional extra classes on the outer wrapper div
  */
 export default function HorizontalCarousel({
   items,
@@ -20,6 +21,7 @@ export default function HorizontalCarousel({
   autoDuration = 8,
   cardWidth = "w-36",
   onItemClick,
+  className = "",
 }) {
   const scrollRef = useRef(null);
   const [progress, setProgress] = useState(0);
@@ -96,7 +98,7 @@ export default function HorizontalCarousel({
   }, [autoPlaying]);
 
   return (
-    <div className="relative">
+    <div className={`relative ${className}`}>
       {/* Scrollable track */}
       <div
         ref={scrollRef}

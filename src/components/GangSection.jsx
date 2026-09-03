@@ -17,21 +17,23 @@ export default function GangSection() {
         description="The friends and volunteers who show up every year and make the celebration feel like home."
       />
 
-      <HorizontalCarousel
-        items={gang.map((src, i) => ({ src, index: i }))}
-        autoDuration={Math.max(gang.length, 3)}
-        cardWidth="w-48"
-        onItemClick={(item) => setLightbox({ images: gang, startIndex: item.index })}
-        renderItem={(item) => (
-          <Reveal>
-            <img
-              src={item.src}
-              alt={`Gang photo ${item.index + 1}`}
-              className="w-full h-40 sm:h-48 object-cover rounded-xl"
-            />
-          </Reveal>
-        )}
-      />
+      <div className="max-w-6xl mx-auto">
+        <HorizontalCarousel
+          items={gang.map((src, i) => ({ src, index: i }))}
+          autoDuration={Math.max(gang.length, 3)}
+          cardWidth="w-64"
+          onItemClick={(item) => setLightbox({ images: gang, startIndex: item.index })}
+          renderItem={(item) => (
+            <Reveal>
+              <img
+                src={item.src}
+                alt={`Gang photo ${item.index + 1}`}
+                className="w-full h-40 sm:h-48 object-cover rounded-xl"
+              />
+            </Reveal>
+          )}
+        />
+      </div>
 
       {lightbox && (
         <Lightbox
