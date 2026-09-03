@@ -35,6 +35,7 @@ export const defaultContent = {
       status: "upcoming", // "upcoming" | "past"
       coverImage: PLACEHOLDER_IMG,
       images: [],
+      videos: [],
     },
   ],
 
@@ -45,6 +46,7 @@ export const defaultContent = {
       note: "Photos and videos from the send-off.",
       coverImage: PLACEHOLDER_IMG,
       images: [],
+      videos: [],
     },
   ],
 

@@ -214,6 +214,10 @@ export default function AdminDashboard() {
                     <p className="text-sm font-medium text-maroon-700 mb-2">Gallery photos (shown when visitors click "View gallery")</p>
                     <GalleryUploader value={idol.images} onChange={(v) => setArrayItem("idols", i, "images", v)} />
                   </div>
+                  <div>
+                    <p className="text-sm font-medium text-maroon-700 mb-2">Album videos</p>
+                    <VideoUploader value={idol.videos || []} onChange={(v) => setArrayItem("idols", i, "videos", v)} />
+                  </div>
                 </Card>
               ))}
               <AddButton
@@ -226,6 +230,7 @@ export default function AdminDashboard() {
                     status: "past",
                     coverImage: "",
                     images: [],
+                    videos: [],
                   })
                 }
               >
@@ -249,11 +254,15 @@ export default function AdminDashboard() {
                     <p className="text-sm font-medium text-maroon-700 mb-2">Album photos</p>
                     <GalleryUploader value={n.images} onChange={(v) => setArrayItem("nimarjanam", i, "images", v)} />
                   </div>
+                  <div>
+                    <p className="text-sm font-medium text-maroon-700 mb-2">Album videos</p>
+                    <VideoUploader value={n.videos || []} onChange={(v) => setArrayItem("nimarjanam", i, "videos", v)} />
+                  </div>
                 </Card>
               ))}
               <AddButton
                 onClick={() =>
-                  addArrayItem("nimarjanam", { id: uid("nim"), year: "", note: "", coverImage: "", images: [] })
+                  addArrayItem("nimarjanam", { id: uid("nim"), year: "", note: "", coverImage: "", images: [], videos: [] })
                 }
               >
                 Add nimarjanam year

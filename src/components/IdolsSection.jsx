@@ -1,25 +1,29 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Images } from "lucide-react";
+import { Images, Film } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading, Reveal } from "./Reveal.jsx";
 import Lightbox from "./Lightbox.jsx";
 
 export default function IdolsSection() {
   const { content } = useContent();
-  const [lightbox, setLightbox] = useState(null); // { images }
+  const [lightbox, setLightbox] = useState(null); // { items }
 
   return (
     <section id="idols" className="max-w-6xl mx-auto px-6 py-20">
       <SectionHeading
         eyebrow="Gallery"
         title="Our idols, year by year"
-        description="A living archive of the Ganesha idols welcomed home, with donor notes and photo albums collected in one place."
+        description="A living archive of the Ganesha idols welcomed home, with donor notes and photo and video albums collected in one place."
       />
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {content.idols.map((idol, i) => {
-          const hasAlbum = idol.images && idol.images.length > 0;
+          const images = idol.images || [];
+          const videos = idol.videos || [];
+          const total = images.length + videos.length;
+          const hasAlbum = total > 0;
+          const openLightbox = () => setLightbox({ items: [...images, ...videos] });
           return (
             <Reveal key={idol.id} delay={(i % 3) * 0.08}>
               <motion.div
@@ -43,11 +47,11 @@ export default function IdolsSection() {
 
                   {hasAlbum ? (
                     <button
-                      onClick={() => setLightbox({ images: idol.images })}
+                      onClick={openLightbox}
                       className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-maroon-800 hover:text-saffron-600"
                     >
                       <Images className="w-4 h-4" />
-                      View gallery ({idol.images.length})
+                      View gallery ({total})
                     </button>
                   ) : (
                     <p className="mt-4 text-sm text-maroon-400 italic">Gallery coming soon</p>
@@ -59,7 +63,7 @@ export default function IdolsSection() {
         })}
       </div>
 
-      {lightbox && <Lightbox images={lightbox.images} onClose={() => setLightbox(null)} />}
+      {lightbox && <Lightbox images={lightbox.items} onClose={() => setLightbox(null)} />}
     </section>
   );
 }
