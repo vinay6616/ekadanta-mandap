@@ -181,8 +181,8 @@ export default function GangSection() {
 
   const photos = rawPhotos
     .filter((url) => !isVideoUrl(url))
-    .map((url) => ({ type: "image" as const, url }));
-  const videos = rawVideos.map((url) => ({ type: "video" as const, url }));
+    .map((url) => ({ type: "image", url }));
+  const videos = rawVideos.map((url) => ({ type: "video", url }));
 
   const [lightbox, setLightbox] = useState(null); // { items, startIndex }
 
