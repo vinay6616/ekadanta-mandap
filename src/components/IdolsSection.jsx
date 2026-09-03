@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Images, Film } from "lucide-react";
+import { Images } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading, Reveal } from "./Reveal.jsx";
-import Lightbox from "./Lightbox.jsx";
+import AlbumGrid from "./AlbumGrid.jsx";
 
 const toMediaItems = (images = [], videos = []) => [
   ...images.map((url) => ({ type: "image", url })),
@@ -12,7 +12,8 @@ const toMediaItems = (images = [], videos = []) => [
 
 export default function IdolsSection() {
   const { content } = useContent();
-  const [lightbox, setLightbox] = useState(null); // { items, startIndex }
+  // album = { items, title } | null
+  const [album, setAlbum] = useState(null);
 
   return (
     <section id="idols" className="max-w-6xl mx-auto px-6 py-20">
@@ -48,39 +49,13 @@ export default function IdolsSection() {
                   </p>
 
                   {hasAlbum ? (
-                    <div className="mt-4 space-y-3">
-                      {/* Thumbnail grid — click opens lightbox at that index */}
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {items.map((item, idx) => (
-                          <button
-                            key={idx}
-                            onClick={() => setLightbox({ items, startIndex: idx })}
-                            className="relative aspect-square rounded overflow-hidden border border-maroon-100 hover:border-saffron-500 transition group"
-                            aria-label={`Open ${item.type} ${idx + 1}`}
-                          >
-                            {item.type === "video" ? (
-                              <>
-                                <video
-                                  src={item.url}
-                                  className="w-full h-full object-cover"
-                                  muted
-                                  preload="metadata"
-                                />
-                                <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/10 transition">
-                                  <Film className="w-4 h-4 text-white" />
-                                </div>
-                              </>
-                            ) : (
-                              <img src={item.url} alt="" className="w-full h-full object-cover" />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="inline-flex items-center gap-1.5 text-xs text-maroon-600 font-medium">
-                        <Images className="w-3.5 h-3.5" />
-                        {items.length} item{items.length !== 1 ? "s" : ""} in gallery
-                      </p>
-                    </div>
+                    <button
+                      onClick={() => setAlbum({ items, title: `${idol.year} · ${idol.donor}` })}
+                      className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-maroon-800 hover:bg-maroon-900 text-white text-sm font-semibold rounded-full transition shadow-sm"
+                    >
+                      <Images className="w-4 h-4" />
+                      View Album ({items.length})
+                    </button>
                   ) : (
                     <p className="mt-4 text-sm text-maroon-400 italic">Gallery coming soon</p>
                   )}
@@ -91,11 +66,11 @@ export default function IdolsSection() {
         })}
       </div>
 
-      {lightbox && (
-        <Lightbox
-          items={lightbox.items}
-          startIndex={lightbox.startIndex}
-          onClose={() => setLightbox(null)}
+      {album && (
+        <AlbumGrid
+          items={album.items}
+          title={album.title}
+          onClose={() => setAlbum(null)}
         />
       )}
     </section>
