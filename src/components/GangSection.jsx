@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, Images } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading } from "./Reveal.jsx";
 import Lightbox from "./Lightbox.jsx";
@@ -19,6 +19,7 @@ function MediaCarousel({
   autoDuration = 5,
   containerClassName = "",
   onItemClick,
+  showThumbnails = true,
 }) {
   const [active, setActive] = useState(0);
   const [autoPlaying, setAutoPlaying] = useState(true);
@@ -133,7 +134,7 @@ function MediaCarousel({
       )}
 
       {/* Thumbnail strip */}
-      {total > 1 && (
+      {total > 1 && showThumbnails && (
         <div className="flex justify-center gap-2 mt-4">
           {items.map((it, i) => (
             <button
@@ -194,13 +195,25 @@ export default function GangSection() {
         description="The friends and volunteers who show up every year and make the celebration feel like home."
       />
 
-      {/* Photo carousel — clicking a photo opens lightbox at that index */}
+      {/* Photo carousel — View Album button opens lightbox */}
       {photos.length > 0 && (
-        <MediaCarousel
-          items={photos}
-          autoDuration={5}
-          onItemClick={(_, i) => setLightbox({ items: photos, startIndex: i })}
-        />
+        <>
+          <MediaCarousel
+            items={photos}
+            autoDuration={5}
+            showThumbnails={false}
+            onItemClick={(_, i) => setLightbox({ items: photos, startIndex: i })}
+          />
+          <div className="flex justify-center mt-4">
+            <button
+              onClick={() => setLightbox({ items: photos, startIndex: 0 })}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-maroon-800 hover:bg-maroon-900 text-white text-sm font-semibold rounded-full transition shadow-sm"
+            >
+              <Images className="w-4 h-4" />
+              View Album ({photos.length})
+            </button>
+          </div>
+        </>
       )}
 
       {/* Video carousel */}
