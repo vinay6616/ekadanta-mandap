@@ -26,7 +26,7 @@ export default function AuctionSection() {
                 <img src={a.coverImage} alt={`Laddu auction ${a.year}`} className="w-full h-64 md:h-full object-cover" />
                 <div className="p-8 flex flex-col justify-center gap-3">
                   <h3 className="text-4xl font-extrabold text-maroon-900">{a.amount}</h3>
-                  <div className="rounded-xl border border-saffron-200 bg-saffron-50/70 px-5 py-4">
+                  <div className="rounded-xl border border-saffron-400/60 bg-saffron-400/15 px-5 py-4">
                     <p className="text-maroon-500 font-medium">{a.year}</p>
                     <p className="text-maroon-700">Won by {a.wonBy || "—"}</p>
                     <p className="text-maroon-700/80 mt-2 text-sm leading-relaxed">{a.description}</p>
