@@ -5,9 +5,14 @@ import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading, Reveal } from "./Reveal.jsx";
 import Lightbox from "./Lightbox.jsx";
 
+const toMediaItems = (images = [], videos = []) => [
+  ...images.map((url) => ({ type: "image", url })),
+  ...videos.map((url) => ({ type: "video", url })),
+];
+
 export default function IdolsSection() {
   const { content } = useContent();
-  const [lightbox, setLightbox] = useState(null); // { items }
+  const [lightbox, setLightbox] = useState(null); // { items, startIndex }
 
   return (
     <section id="idols" className="max-w-6xl mx-auto px-6 py-20">
@@ -19,11 +24,8 @@ export default function IdolsSection() {
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {content.idols.map((idol, i) => {
-          const images = idol.images || [];
-          const videos = idol.videos || [];
-          const total = images.length + videos.length;
-          const hasAlbum = total > 0;
-          const openLightbox = () => setLightbox({ items: [...images, ...videos] });
+          const items = toMediaItems(idol.images, idol.videos);
+          const hasAlbum = items.length > 0;
           return (
             <Reveal key={idol.id} delay={(i % 3) * 0.08}>
               <motion.div
@@ -46,13 +48,39 @@ export default function IdolsSection() {
                   </p>
 
                   {hasAlbum ? (
-                    <button
-                      onClick={openLightbox}
-                      className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-maroon-800 hover:text-saffron-600"
-                    >
-                      <Images className="w-4 h-4" />
-                      View gallery ({total})
-                    </button>
+                    <div className="mt-4 space-y-3">
+                      {/* Thumbnail grid — click opens lightbox at that index */}
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {items.map((item, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => setLightbox({ items, startIndex: idx })}
+                            className="relative aspect-square rounded overflow-hidden border border-maroon-100 hover:border-saffron-500 transition group"
+                            aria-label={`Open ${item.type} ${idx + 1}`}
+                          >
+                            {item.type === "video" ? (
+                              <>
+                                <video
+                                  src={item.url}
+                                  className="w-full h-full object-cover"
+                                  muted
+                                  preload="metadata"
+                                />
+                                <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/10 transition">
+                                  <Film className="w-4 h-4 text-white" />
+                                </div>
+                              </>
+                            ) : (
+                              <img src={item.url} alt="" className="w-full h-full object-cover" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="inline-flex items-center gap-1.5 text-xs text-maroon-600 font-medium">
+                        <Images className="w-3.5 h-3.5" />
+                        {items.length} item{items.length !== 1 ? "s" : ""} in gallery
+                      </p>
+                    </div>
                   ) : (
                     <p className="mt-4 text-sm text-maroon-400 italic">Gallery coming soon</p>
                   )}
@@ -63,7 +91,13 @@ export default function IdolsSection() {
         })}
       </div>
 
-      {lightbox && <Lightbox images={lightbox.items} onClose={() => setLightbox(null)} />}
+      {lightbox && (
+        <Lightbox
+          items={lightbox.items}
+          startIndex={lightbox.startIndex}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </section>
   );
 }

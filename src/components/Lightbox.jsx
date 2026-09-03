@@ -1,34 +1,49 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 
-const isVideoUrl = (url) =>
-  typeof url === "string" &&
-  /\.(mp4|mov|webm|mkv|avi)(?:\?.*)?$/i.test(url);
-
-export default function Lightbox({ images, startIndex = 0, onClose }) {
+/**
+ * Lightbox — displays a combined photo/video gallery.
+ *
+ * Props:
+ *   items      — array of { type: "image"|"video", url: string }
+ *   startIndex — which item to show first (default 0)
+ *   onClose    — called when user dismisses
+ *   videoRef   — optional ref to the <video> element (for external pause control)
+ */
+export default function Lightbox({ items, startIndex = 0, onClose, videoRef: externalVideoRef }) {
   const [index, setIndex] = useState(startIndex);
+  const internalVideoRef = useRef(null);
+  const videoRef = externalVideoRef || internalVideoRef;
 
+  // Sync when startIndex changes (e.g. clicking a different thumbnail)
   useEffect(() => {
     setIndex(startIndex);
   }, [startIndex]);
 
+  // Pause video whenever the index changes (nav or external trigger)
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.pause();
+      videoRef.current.currentTime = 0;
+    }
+  }, [index, videoRef]);
+
+  // Keyboard navigation
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight")
-        setIndex((i) => (i + 1) % images.length);
-      if (e.key === "ArrowLeft")
-        setIndex((i) => (i - 1 + images.length) % images.length);
+      if (e.key === "ArrowRight") setIndex((i) => (i + 1) % items.length);
+      if (e.key === "ArrowLeft") setIndex((i) => (i - 1 + items.length) % items.length);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [images.length, onClose]);
+  }, [items.length, onClose]);
 
-  if (!images?.length) return null;
+  if (!items?.length) return null;
 
-  const current = images[index];
-  const isVideo = isVideoUrl(current);
+  const current = items[index];
+  const isVideo = current?.type === "video";
 
   return (
     <AnimatePresence>
@@ -39,37 +54,44 @@ export default function Lightbox({ images, startIndex = 0, onClose }) {
         className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center"
         onClick={onClose}
       >
+        {/* Close button */}
         <button
           onClick={onClose}
           className="absolute top-5 right-5 text-white/80 hover:text-white z-10"
+          aria-label="Close"
         >
           <X className="w-8 h-8" />
         </button>
 
-        {images.length > 1 && (
-          <>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex((i) => (i - 1 + images.length) % images.length);
-              }}
-              className="absolute left-3 sm:left-6 text-white/80 hover:text-white z-10"
-            >
-              <ChevronLeft className="w-10 h-10" />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex((i) => (i + 1) % images.length);
-              }}
-              className="absolute right-3 sm:right-6 text-white/80 hover:text-white z-10"
-            >
-              <ChevronRight className="w-10 h-10" />
-            </button>
-          </>
+        {/* Prev button */}
+        {items.length > 1 && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setIndex((i) => (i - 1 + items.length) % items.length);
+            }}
+            className="absolute left-3 sm:left-6 text-white/80 hover:text-white z-10"
+            aria-label="Previous"
+          >
+            <ChevronLeft className="w-10 h-10" />
+          </button>
         )}
 
-        {/* Media — video or image */}
+        {/* Next button */}
+        {items.length > 1 && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setIndex((i) => (i + 1) % items.length);
+            }}
+            className="absolute right-3 sm:right-6 text-white/80 hover:text-white z-10"
+            aria-label="Next"
+          >
+            <ChevronRight className="w-10 h-10" />
+          </button>
+        )}
+
+        {/* Media */}
         <motion.div
           key={index}
           initial={{ opacity: 0, scale: 0.96 }}
@@ -80,23 +102,25 @@ export default function Lightbox({ images, startIndex = 0, onClose }) {
         >
           {isVideo ? (
             <video
-              src={current}
+              ref={videoRef}
+              src={current.url}
               controls
               autoPlay
               className="max-h-[80vh] max-w-[90vw] rounded-lg shadow-2xl"
             />
           ) : (
             <img
-              src={current}
+              src={current.url}
               alt=""
               className="max-h-[85vh] max-w-[90vw] rounded-lg shadow-2xl object-contain"
             />
           )}
         </motion.div>
 
-        {images.length > 1 && (
+        {/* Counter */}
+        {items.length > 1 && (
           <div className="absolute bottom-5 text-white/70 text-sm">
-            {index + 1} / {images.length}
+            {index + 1} / {items.length}
           </div>
         )}
       </motion.div>
