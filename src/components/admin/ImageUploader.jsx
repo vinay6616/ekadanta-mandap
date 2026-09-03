@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Upload, Loader2 } from "lucide-react";
-import { fileToDataUrl } from "../../utils/fileToDataUrl.js";
+import { uploadToCloudinary } from "../../utils/cloudinaryUpload.js";
 
 export default function ImageUploader({ value, onChange, label = "Image" }) {
   const inputRef = useRef(null);
@@ -11,10 +11,11 @@ export default function ImageUploader({ value, onChange, label = "Image" }) {
     if (!file) return;
     setLoading(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      onChange(dataUrl);
+      const url = await uploadToCloudinary(file);
+      onChange(url);
     } catch (err) {
-      alert("Could not process that image, try another one.");
+      console.error(err);
+      alert("Could not upload that image to Cloudinary, try another one.");
     } finally {
       setLoading(false);
       e.target.value = "";

@@ -1,8 +1,8 @@
 import React, { useRef, useState } from "react";
 import { Upload, X, Loader2 } from "lucide-react";
-import { fileToDataUrl } from "../../utils/fileToDataUrl.js";
+import { uploadToCloudinary } from "../../utils/cloudinaryUpload.js";
 
-// value: array of data-URL strings. onChange(newArray)
+// value: array of image URLs (Cloudinary or other). onChange(newArray)
 export default function GalleryUploader({ value = [], onChange }) {
   const inputRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -12,10 +12,11 @@ export default function GalleryUploader({ value = [], onChange }) {
     if (!files.length) return;
     setLoading(true);
     try {
-      const urls = await Promise.all(files.map((f) => fileToDataUrl(f)));
+      const urls = await Promise.all(files.map((f) => uploadToCloudinary(f)));
       onChange([...value, ...urls]);
     } catch (err) {
-      alert("Some images could not be uploaded, try again.");
+      console.error(err);
+      alert("Some images could not be uploaded to Cloudinary, try again.");
     } finally {
       setLoading(false);
       e.target.value = "";
