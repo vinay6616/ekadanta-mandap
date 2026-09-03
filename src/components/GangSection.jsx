@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight, Play, Images } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading } from "./Reveal.jsx";
-import Lightbox from "./Lightbox.jsx";
+import AlbumGrid from "./AlbumGrid.jsx";
 
 /**
  * Shared media carousel — accepts items as { type: "image"|"video", url: string }[].
@@ -185,7 +185,7 @@ export default function GangSection() {
     .map((url) => ({ type: "image", url }));
   const videos = rawVideos.map((url) => ({ type: "video", url }));
 
-  const [lightbox, setLightbox] = useState(null); // { items, startIndex }
+  const [album, setAlbum] = useState(null); // { items, title } | null
 
   return (
     <section id="gang" className="max-w-6xl mx-auto px-6 py-20">
@@ -195,18 +195,13 @@ export default function GangSection() {
         description="The friends and volunteers who show up every year and make the celebration feel like home."
       />
 
-      {/* Photo carousel — View Album button opens lightbox */}
+      {/* Photo carousel — View Album button opens the album grid */}
       {photos.length > 0 && (
         <>
-          <MediaCarousel
-            items={photos}
-            autoDuration={5}
-            showThumbnails={false}
-            onItemClick={(_, i) => setLightbox({ items: photos, startIndex: i })}
-          />
+          <MediaCarousel items={photos} autoDuration={5} showThumbnails={false} />
           <div className="flex justify-center mt-4">
             <button
-              onClick={() => setLightbox({ items: photos, startIndex: 0 })}
+              onClick={() => setAlbum({ items: photos, title: "The Gang" })}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-maroon-800 hover:bg-maroon-900 text-white text-sm font-semibold rounded-full transition shadow-sm"
             >
               <Images className="w-4 h-4" />
@@ -224,12 +219,12 @@ export default function GangSection() {
         </div>
       )}
 
-      {/* Lightbox for photo gallery */}
-      {lightbox && (
-        <Lightbox
-          items={lightbox.items}
-          startIndex={lightbox.startIndex}
-          onClose={() => setLightbox(null)}
+      {/* AlbumGrid (thumbnail grid → lightbox) */}
+      {album && (
+        <AlbumGrid
+          items={album.items}
+          title={album.title}
+          onClose={() => setAlbum(null)}
         />
       )}
     </section>

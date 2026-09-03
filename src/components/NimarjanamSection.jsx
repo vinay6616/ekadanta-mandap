@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Images } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading, Reveal } from "./Reveal.jsx";
-import Lightbox from "./Lightbox.jsx";
+import AlbumGrid from "./AlbumGrid.jsx";
 
 const toMediaItems = (images = [], videos = []) => [
   ...images.map((url) => ({ type: "image", url })),
@@ -11,7 +11,7 @@ const toMediaItems = (images = [], videos = []) => [
 
 export default function NimarjanamSection() {
   const { content } = useContent();
-  const [lightbox, setLightbox] = useState(null);
+  const [album, setAlbum] = useState(null); // { items, title } | null
 
   return (
     <section id="nimarjanam" className="bg-maroon-50/60 py-20">
@@ -35,7 +35,7 @@ export default function NimarjanamSection() {
                     <p className="text-sm text-maroon-700 mt-2">{n.note}</p>
                     {hasAlbum ? (
                       <button
-                        onClick={() => setLightbox({ items, startIndex: 0 })}
+                        onClick={() => setAlbum({ items, title: `Nimarjanam ${n.year}` })}
                         className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-maroon-800 hover:bg-maroon-900 text-white text-sm font-semibold rounded-full transition shadow-sm"
                       >
                         <Images className="w-4 h-4" />
@@ -52,11 +52,11 @@ export default function NimarjanamSection() {
         </div>
       </div>
 
-      {lightbox && (
-        <Lightbox
-          items={lightbox.items}
-          startIndex={lightbox.startIndex}
-          onClose={() => setLightbox(null)}
+      {album && (
+        <AlbumGrid
+          items={album.items}
+          title={album.title}
+          onClose={() => setAlbum(null)}
         />
       )}
     </section>
