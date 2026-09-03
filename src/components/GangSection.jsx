@@ -1,13 +1,50 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
-import { SectionHeading, Reveal } from "./Reveal.jsx";
-import HorizontalCarousel from "./HorizontalCarousel.jsx";
+import { SectionHeading } from "./Reveal.jsx";
 import Lightbox from "./Lightbox.jsx";
 
 export default function GangSection() {
   const { content } = useContent();
   const gang = content.gang || [];
-  const [lightbox, setLightbox] = useState(null);
+  const [active, setActive] = useState(0);
+  const [autoPlaying, setAutoPlaying] = useState(true);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const hasManuallyScrolled = useRef(false);
+  const total = gang.length;
+
+  const goTo = useCallback(
+    (idx) => {
+      setActive(idx);
+      hasManuallyScrolled.current = true;
+      setAutoPlaying(false);
+    },
+    []
+  );
+
+  const prev = () => goTo((active - 1 + total) % total);
+  const next = () => goTo((active + 1) % total);
+
+  // Auto-advance every 4 seconds
+  useEffect(() => {
+    if (!autoPlaying || total <= 1) return;
+    const interval = setInterval(() => {
+      setActive((a) => (a + 1) % total);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [autoPlaying, total]);
+
+  // Resume auto-play after 3s of inactivity
+  useEffect(() => {
+    if (!autoPlaying || !hasManuallyScrolled.current) return;
+    const timeout = setTimeout(() => {
+      hasManuallyScrolled.current = false;
+      setAutoPlaying(true);
+    }, 3000);
+    return () => clearTimeout(timeout);
+  }, [autoPlaying]);
+
+  if (total === 0) return null;
 
   return (
     <section id="gang" className="max-w-6xl mx-auto px-6 py-20">
@@ -17,29 +54,86 @@ export default function GangSection() {
         description="The friends and volunteers who show up every year and make the celebration feel like home."
       />
 
-      <div className="max-w-6xl mx-auto">
-        <HorizontalCarousel
-          items={gang.map((src, i) => ({ src, index: i }))}
-          autoDuration={Math.max(gang.length, 3)}
-          cardWidth="w-64"
-          onItemClick={(item) => setLightbox({ images: gang, startIndex: item.index })}
-          renderItem={(item) => (
-            <Reveal>
+      <div
+        className="relative max-w-3xl mx-auto"
+        onMouseEnter={() => setAutoPlaying(false)}
+        onMouseLeave={() => {
+          if (hasManuallyScrolled.current) setAutoPlaying(true);
+        }}
+      >
+        {/* Photo — one at a time, sides clipped */}
+        <div className="relative overflow-hidden rounded-2xl h-[460px] bg-maroon-100">
+          {gang.map((src, i) => (
+            <div
+              key={i}
+              className={`absolute inset-0 transition-opacity duration-500 ${
+                i === active ? "opacity-100 z-10" : "opacity-0 z-0"
+              }`}
+            >
               <img
-                src={item.src}
-                alt={`Gang photo ${item.index + 1}`}
-                className="w-full h-40 sm:h-48 object-cover rounded-xl"
+                src={src}
+                alt={`Gang photo ${i + 1}`}
+                className="w-full h-full object-cover cursor-pointer"
+                onClick={() => setLightboxOpen(true)}
               />
-            </Reveal>
-          )}
-        />
+            </div>
+          ))}
+        </div>
+
+        {/* Prev / Next arrows */}
+        {total > 1 && (
+          <>
+            <button
+              onClick={prev}
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 hover:bg-white text-maroon-800 shadow flex items-center justify-center transition"
+              aria-label="Previous"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              onClick={next}
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 hover:bg-white text-maroon-800 shadow flex items-center justify-center transition"
+              aria-label="Next"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </>
+        )}
+
+        {/* Dot indicators */}
+        {total > 1 && (
+          <div className="flex justify-center gap-2 mt-4">
+            {gang.map((_, i) => (
+              <button
+                key={i}
+                onClick={() => goTo(i)}
+                className={`rounded-full transition-all ${
+                  i === active
+                    ? "w-6 h-2.5 bg-maroon-700"
+                    : "w-2.5 h-2.5 bg-maroon-200 hover:bg-maroon-400"
+                }`}
+                aria-label={`Go to photo ${i + 1}`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Progress bar */}
+        {total > 1 && (
+          <div className="mx-12 mt-3 h-1 rounded-full bg-maroon-100 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-maroon-600 to-teal-500 transition-all duration-500"
+              style={{ width: `${((active + 1) / total) * 100}%` }}
+            />
+          </div>
+        )}
       </div>
 
-      {lightbox && (
+      {lightboxOpen && (
         <Lightbox
-          images={lightbox.images}
-          startIndex={lightbox.startIndex}
-          onClose={() => setLightbox(null)}
+          images={gang}
+          startIndex={active}
+          onClose={() => setLightboxOpen(false)}
         />
       )}
     </section>
