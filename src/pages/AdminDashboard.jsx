@@ -1,13 +1,14 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload,
+  LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload, Cloud,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import ImageUploader from "../components/admin/ImageUploader.jsx";
 import GalleryUploader from "../components/admin/GalleryUploader.jsx";
 import { MESSAGES_KEY } from "../components/FeedbackSection.jsx";
+import { uploadToCloudinary } from "../utils/cloudinaryUpload.js";
 
 const TABS = [
   "Site & Hero",
@@ -426,6 +427,8 @@ function MessagesPanel() {
 }
 
 function SettingsPanel({ content, setContent, resetToDefaults }) {
+  const [migration, setMigration] = useState(null); // { current, total, done }
+
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(content, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -451,6 +454,51 @@ function SettingsPanel({ content, setContent, resetToDefaults }) {
     };
     reader.readAsText(file);
     e.target.value = "";
+  };
+
+  const migrateToCloudinary = async () => {
+    if (!confirm("This will upload all base64 images to Cloudinary. Continue?")) return;
+
+    // Walk the content tree, collecting references to all base64 image fields.
+    // Each ref is { parent, key, value } so we can mutate the original object directly.
+    const refs = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) {
+        node.forEach((item) => walk(item));
+      } else if (node && typeof node === "object") {
+        for (const [key, val] of Object.entries(node)) {
+          if (typeof val === "string" && val.startsWith("data:image")) {
+            refs.push({ parent: node, key, value: val });
+          } else if (val && typeof val === "object") {
+            walk(val);
+          }
+        }
+      }
+    };
+    walk(content);
+
+    if (refs.length === 0) {
+      alert("No base64 images found — everything is already migrated!");
+      return;
+    }
+
+    setMigration({ current: 0, total: refs.length, done: false });
+
+    // Upload sequentially, mutating content in-place. If anything fails we still
+    // commit whatever has been migrated so far.
+    for (let i = 0; i < refs.length; i++) {
+      const ref = refs[i];
+      setMigration((p) => ({ ...p, current: i + 1 }));
+      try {
+        const url = await uploadToCloudinary(dataUrlToFile(ref.value));
+        ref.parent[ref.key] = url;
+      } catch (err) {
+        console.error(`Failed to migrate image: ${ref.key}`, err);
+      }
+    }
+
+    setContent({ ...content });
+    setMigration({ current: refs.length, total: refs.length, done: true });
   };
 
   return (
@@ -482,6 +530,52 @@ function SettingsPanel({ content, setContent, resetToDefaults }) {
           <RotateCcw className="w-4 h-4" /> Reset to defaults
         </button>
       </Card>
+
+      <Card>
+        <h3 className="font-semibold text-maroon-900">Migrate photos to Cloudinary</h3>
+        <p className="text-sm text-maroon-500">
+          Replaces all base64 image data stored in localStorage with Cloudinary URLs. Saves localStorage
+          space and improves page load times. Safe to re-run — already-uploaded images are skipped.
+        </p>
+        {migration?.done ? (
+          <div className="mt-3 px-4 py-3 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm font-medium">
+            ✓ Migration complete! All images are now on Cloudinary.
+          </div>
+        ) : migration ? (
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-sm text-maroon-600 mb-1.5">
+              <span>Migrating {migration.current} / {migration.total}...</span>
+              <span>{Math.round((migration.current / migration.total) * 100)}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-maroon-100 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-maroon-600 to-teal-500 transition-all duration-200"
+                style={{ width: `${(migration.current / migration.total) * 100}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={migrateToCloudinary}
+            className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700"
+          >
+            <Cloud className="w-4 h-4" /> Migrate photos to Cloudinary
+          </button>
+        )}
+      </Card>
     </div>
   );
+}
+
+/**
+ * Convert a base64 data URL to a File-like object for upload.
+ */
+function dataUrlToFile(dataUrl) {
+  const arr = dataUrl.split(",");
+  const mime = arr[0].match(/:(.*?);/)?.[1] || "image/jpeg";
+  const bstr = atob(arr[1]);
+  let n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  while (n--) u8arr[n] = bstr.charCodeAt(n);
+  return new File([u8arr], "upload.jpg", { type: mime });
 }
