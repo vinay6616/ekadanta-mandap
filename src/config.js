@@ -6,7 +6,7 @@
 // If you want real per-admin accounts / server-side security later,
 // swap AuthContext.jsx for a real auth provider (e.g. Supabase Auth,
 // Firebase Auth, Clerk) - the rest of the app won't need to change.
-export const ADMIN_PASSWORD = "changeme123";
+export const ADMIN_PASSWORD = "Vinnu7780";
 
 // Key used in localStorage to remember the logged-in session on this device.
 export const AUTH_STORAGE_KEY = "sb_admin_session";
