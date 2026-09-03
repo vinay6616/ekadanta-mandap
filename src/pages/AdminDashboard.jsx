@@ -1,0 +1,469 @@
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload,
+} from "lucide-react";
+import { useContent } from "../context/ContentContext.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+import ImageUploader from "../components/admin/ImageUploader.jsx";
+import GalleryUploader from "../components/admin/GalleryUploader.jsx";
+import { MESSAGES_KEY } from "../components/FeedbackSection.jsx";
+
+const TABS = [
+  "Site & Hero",
+  "Idols",
+  "Nimarjanam",
+  "Laddu Auction",
+  "The Gang",
+  "Members",
+  "Donate",
+  "Find Us",
+  "Messages",
+  "Settings",
+];
+
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium text-maroon-700">{label}</span>
+      {children}
+    </label>
+  );
+}
+const inputCls =
+  "mt-1 w-full rounded-lg border border-maroon-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-saffron-400";
+
+function Card({ children, onRemove }) {
+  return (
+    <div className="relative bg-white border border-maroon-100 rounded-xl p-4 space-y-3">
+      {onRemove && (
+        <button
+          onClick={onRemove}
+          className="absolute top-3 right-3 text-maroon-400 hover:text-red-600"
+          title="Remove"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function AddButton({ onClick, children }) {
+  return (
+    <button
+      onClick={onClick}
+      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-maroon-800 text-white text-sm font-medium hover:bg-maroon-900"
+    >
+      <Plus className="w-4 h-4" /> {children}
+    </button>
+  );
+}
+
+export default function AdminDashboard() {
+  const { content, setContent, resetToDefaults } = useContent();
+  const { logout } = useAuth();
+  const [tab, setTab] = useState(TABS[0]);
+
+  const set = (path, value) =>
+    setContent((prev) => {
+      const next = structuredClone(prev);
+      const keys = path.split(".");
+      let o = next;
+      for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+      o[keys[keys.length - 1]] = value;
+      return next;
+    });
+
+  const setArrayItem = (arrPath, idx, key, value) =>
+    setContent((prev) => {
+      const next = structuredClone(prev);
+      const keys = arrPath.split(".");
+      let o = next;
+      for (const k of keys) o = o[k];
+      o[idx][key] = value;
+      return next;
+    });
+
+  const addArrayItem = (arrPath, item) =>
+    setContent((prev) => {
+      const next = structuredClone(prev);
+      const keys = arrPath.split(".");
+      let o = next;
+      for (const k of keys) o = o[k];
+      o.push(item);
+      return next;
+    });
+
+  const removeArrayItem = (arrPath, idx) =>
+    setContent((prev) => {
+      const next = structuredClone(prev);
+      const keys = arrPath.split(".");
+      let o = next;
+      for (const k of keys) o = o[k];
+      o.splice(idx, 1);
+      return next;
+    });
+
+  const uid = (p) => `${p}-${Date.now()}`;
+
+  return (
+    <div className="min-h-screen bg-maroon-50/50">
+      <header className="bg-white border-b border-maroon-100 sticky top-0 z-20">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-display font-bold text-maroon-800">
+            <LayoutDashboard className="w-5 h-5" /> Admin Dashboard
+          </div>
+          <div className="flex items-center gap-4">
+            <Link to="/" target="_blank" className="text-sm text-maroon-700 hover:text-maroon-900 inline-flex items-center gap-1">
+              View site <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            <button onClick={logout} className="text-sm text-maroon-700 hover:text-maroon-900 inline-flex items-center gap-1">
+              <LogOut className="w-4 h-4" /> Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="max-w-6xl mx-auto px-6 py-8 grid lg:grid-cols-[220px_1fr] gap-8">
+        <nav className="space-y-1">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition ${
+                tab === t ? "bg-maroon-800 text-white" : "text-maroon-700 hover:bg-maroon-100"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </nav>
+
+        <div className="space-y-6">
+          {tab === "Site & Hero" && (
+            <div className="space-y-4">
+              <Card>
+                <h3 className="font-semibold text-maroon-900">Site identity</h3>
+                <Field label="Group name">
+                  <input className={inputCls} value={content.site.name} onChange={(e) => set("site.name", e.target.value)} />
+                </Field>
+                <ImageUploader label="Logo" value={content.site.logo} onChange={(v) => set("site.logo", v)} />
+                <Field label="Instagram URL">
+                  <input className={inputCls} value={content.site.instagram} onChange={(e) => set("site.instagram", e.target.value)} />
+                </Field>
+              </Card>
+
+              <Card>
+                <h3 className="font-semibold text-maroon-900">Hero section</h3>
+                <Field label="Location line">
+                  <input className={inputCls} value={content.hero.locationLine} onChange={(e) => set("hero.locationLine", e.target.value)} />
+                </Field>
+                <Field label="Kicker text">
+                  <input className={inputCls} value={content.hero.kicker} onChange={(e) => set("hero.kicker", e.target.value)} />
+                </Field>
+                <Field label="Tagline">
+                  <textarea className={inputCls} rows={3} value={content.hero.tagline} onChange={(e) => set("hero.tagline", e.target.value)} />
+                </Field>
+                <ImageUploader label="Background image" value={content.hero.bgImage} onChange={(v) => set("hero.bgImage", v)} />
+                <Field label="Countdown target date & time">
+                  <input
+                    type="datetime-local"
+                    className={inputCls}
+                    value={content.hero.eventDateISO?.slice(0, 16)}
+                    onChange={(e) => set("hero.eventDateISO", e.target.value)}
+                  />
+                </Field>
+                <Field label="Countdown caption">
+                  <input className={inputCls} value={content.hero.eventLabel} onChange={(e) => set("hero.eventLabel", e.target.value)} />
+                </Field>
+              </Card>
+            </div>
+          )}
+
+          {tab === "Idols" && (
+            <div className="space-y-4">
+              {content.idols.map((idol, i) => (
+                <Card key={idol.id} onRemove={() => removeArrayItem("idols", i)}>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <Field label="Year">
+                      <input className={inputCls} value={idol.year} onChange={(e) => setArrayItem("idols", i, "year", e.target.value)} />
+                    </Field>
+                    <Field label="Date">
+                      <input className={inputCls} value={idol.date} onChange={(e) => setArrayItem("idols", i, "date", e.target.value)} />
+                    </Field>
+                  </div>
+                  <Field label="Idol donated by">
+                    <input className={inputCls} value={idol.donor} onChange={(e) => setArrayItem("idols", i, "donor", e.target.value)} />
+                  </Field>
+                  <Field label="Status">
+                    <select
+                      className={inputCls}
+                      value={idol.status}
+                      onChange={(e) => setArrayItem("idols", i, "status", e.target.value)}
+                    >
+                      <option value="past">Past</option>
+                      <option value="upcoming">Upcoming</option>
+                    </select>
+                  </Field>
+                  <ImageUploader label="Cover photo" value={idol.coverImage} onChange={(v) => setArrayItem("idols", i, "coverImage", v)} />
+                  <div>
+                    <p className="text-sm font-medium text-maroon-700 mb-2">Gallery photos (shown when visitors click "View gallery")</p>
+                    <GalleryUploader value={idol.images} onChange={(v) => setArrayItem("idols", i, "images", v)} />
+                  </div>
+                </Card>
+              ))}
+              <AddButton
+                onClick={() =>
+                  addArrayItem("idols", {
+                    id: uid("idol"),
+                    year: "",
+                    date: "",
+                    donor: "",
+                    status: "past",
+                    coverImage: "",
+                    images: [],
+                  })
+                }
+              >
+                Add idol year
+              </AddButton>
+            </div>
+          )}
+
+          {tab === "Nimarjanam" && (
+            <div className="space-y-4">
+              {content.nimarjanam.map((n, i) => (
+                <Card key={n.id} onRemove={() => removeArrayItem("nimarjanam", i)}>
+                  <Field label="Year">
+                    <input className={inputCls} value={n.year} onChange={(e) => setArrayItem("nimarjanam", i, "year", e.target.value)} />
+                  </Field>
+                  <Field label="Note">
+                    <input className={inputCls} value={n.note} onChange={(e) => setArrayItem("nimarjanam", i, "note", e.target.value)} />
+                  </Field>
+                  <ImageUploader label="Cover photo" value={n.coverImage} onChange={(v) => setArrayItem("nimarjanam", i, "coverImage", v)} />
+                  <div>
+                    <p className="text-sm font-medium text-maroon-700 mb-2">Album photos</p>
+                    <GalleryUploader value={n.images} onChange={(v) => setArrayItem("nimarjanam", i, "images", v)} />
+                  </div>
+                </Card>
+              ))}
+              <AddButton
+                onClick={() =>
+                  addArrayItem("nimarjanam", { id: uid("nim"), year: "", note: "", coverImage: "", images: [] })
+                }
+              >
+                Add nimarjanam year
+              </AddButton>
+            </div>
+          )}
+
+          {tab === "Laddu Auction" && (
+            <Card>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <Field label="Year">
+                  <input className={inputCls} value={content.auction.year} onChange={(e) => set("auction.year", e.target.value)} />
+                </Field>
+                <Field label="Winning amount">
+                  <input className={inputCls} value={content.auction.amount} onChange={(e) => set("auction.amount", e.target.value)} />
+                </Field>
+              </div>
+              <Field label="Won by">
+                <input className={inputCls} value={content.auction.wonBy} onChange={(e) => set("auction.wonBy", e.target.value)} />
+              </Field>
+              <Field label="Description">
+                <textarea className={inputCls} rows={3} value={content.auction.description} onChange={(e) => set("auction.description", e.target.value)} />
+              </Field>
+              <ImageUploader label="Photo" value={content.auction.coverImage} onChange={(v) => set("auction.coverImage", v)} />
+            </Card>
+          )}
+
+          {tab === "The Gang" && (
+            <Card>
+              <p className="text-sm font-medium text-maroon-700 mb-2">Group photos</p>
+              <GalleryUploader value={content.gang} onChange={(v) => set("gang", v)} />
+            </Card>
+          )}
+
+          {tab === "Members" && (
+            <div className="space-y-4">
+              {content.members.map((m, i) => (
+                <Card key={m.id} onRemove={() => removeArrayItem("members", i)}>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <Field label="Name">
+                      <input className={inputCls} value={m.name} onChange={(e) => setArrayItem("members", i, "name", e.target.value)} />
+                    </Field>
+                    <Field label="Role">
+                      <input className={inputCls} value={m.role} onChange={(e) => setArrayItem("members", i, "role", e.target.value)} />
+                    </Field>
+                  </div>
+                  <ImageUploader label="Photo" value={m.photo} onChange={(v) => setArrayItem("members", i, "photo", v)} />
+                </Card>
+              ))}
+              <AddButton onClick={() => addArrayItem("members", { id: uid("m"), name: "", role: "", photo: "" })}>
+                Add member
+              </AddButton>
+            </div>
+          )}
+
+          {tab === "Donate" && (
+            <Card>
+              <ImageUploader label="UPI QR code image" value={content.donate.qrImage} onChange={(v) => set("donate.qrImage", v)} />
+              <Field label="UPI ID">
+                <input className={inputCls} value={content.donate.upiId} onChange={(e) => set("donate.upiId", e.target.value)} />
+              </Field>
+              <Field label="Supported apps (comma separated)">
+                <input
+                  className={inputCls}
+                  value={content.donate.apps.join(", ")}
+                  onChange={(e) => set("donate.apps", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))}
+                />
+              </Field>
+              <Field label="What donations fund (comma separated)">
+                <input
+                  className={inputCls}
+                  value={content.donate.purposes.join(", ")}
+                  onChange={(e) => set("donate.purposes", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))}
+                />
+              </Field>
+            </Card>
+          )}
+
+          {tab === "Find Us" && (
+            <Card>
+              <Field label="Heading (e.g. village, PIN code)">
+                <input className={inputCls} value={content.contact.heading} onChange={(e) => set("contact.heading", e.target.value)} />
+              </Field>
+              <Field label="Address lines (comma separated)">
+                <input
+                  className={inputCls}
+                  value={content.contact.addressLines.join(", ")}
+                  onChange={(e) => set("contact.addressLines", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))}
+                />
+              </Field>
+              <Field label="Google Maps link">
+                <input className={inputCls} value={content.contact.mapLink} onChange={(e) => set("contact.mapLink", e.target.value)} />
+              </Field>
+              <Field label="Phone numbers (comma separated)">
+                <input
+                  className={inputCls}
+                  value={content.contact.phones.join(", ")}
+                  onChange={(e) => set("contact.phones", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))}
+                />
+              </Field>
+              <Field label="Email">
+                <input className={inputCls} value={content.contact.email} onChange={(e) => set("contact.email", e.target.value)} />
+              </Field>
+            </Card>
+          )}
+
+          {tab === "Messages" && <MessagesPanel />}
+
+          {tab === "Settings" && <SettingsPanel content={content} setContent={setContent} resetToDefaults={resetToDefaults} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MessagesPanel() {
+  const [messages] = useState(() => JSON.parse(localStorage.getItem(MESSAGES_KEY) || "[]"));
+
+  const clear = () => {
+    if (confirm("Delete all saved messages on this device?")) {
+      localStorage.removeItem(MESSAGES_KEY);
+      window.location.reload();
+    }
+  };
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold text-maroon-900">Advice / concern submissions</h3>
+        {messages.length > 0 && (
+          <button onClick={clear} className="text-sm text-red-600 hover:text-red-700">
+            Clear all
+          </button>
+        )}
+      </div>
+      {messages.length === 0 ? (
+        <p className="text-sm text-maroon-500">No messages yet. Submissions saved on this device will show up here.</p>
+      ) : (
+        <div className="space-y-3">
+          {messages.map((m, i) => (
+            <div key={i} className="border border-maroon-100 rounded-lg p-3">
+              <p className="text-sm font-medium text-maroon-800">{m.email}</p>
+              <p className="text-xs text-maroon-400">{new Date(m.date).toLocaleString()}</p>
+              <p className="text-sm text-maroon-700 mt-1">{m.message}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-maroon-400 pt-2 border-t border-maroon-50">
+        Note: messages are saved only in this browser. See the README for wiring this form to a real email/service.
+      </p>
+    </Card>
+  );
+}
+
+function SettingsPanel({ content, setContent, resetToDefaults }) {
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(content, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "site-content-backup.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importJson = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        setContent(parsed);
+        alert("Content imported successfully.");
+      } catch {
+        alert("That file could not be read as valid JSON.");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <h3 className="font-semibold text-maroon-900">Backup & restore</h3>
+        <p className="text-sm text-maroon-500">
+          Everything you edit lives in this browser's local storage. Export a backup regularly, especially
+          before clearing browser data or switching devices.
+        </p>
+        <div className="flex gap-3">
+          <button onClick={exportJson} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-maroon-800 text-white text-sm font-medium hover:bg-maroon-900">
+            <Download className="w-4 h-4" /> Export backup
+          </button>
+          <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-maroon-100 text-maroon-800 text-sm font-medium hover:bg-maroon-200 cursor-pointer">
+            <Upload className="w-4 h-4" /> Import backup
+            <input type="file" accept="application/json" className="hidden" onChange={importJson} />
+          </label>
+        </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-semibold text-maroon-900">Reset</h3>
+        <p className="text-sm text-maroon-500">This replaces all content with the original placeholder content. Export a backup first!</p>
+        <button
+          onClick={() => confirm("This will erase all edits on this device. Continue?") && resetToDefaults()}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-50 text-red-700 text-sm font-medium hover:bg-red-100"
+        >
+          <RotateCcw className="w-4 h-4" /> Reset to defaults
+        </button>
+      </Card>
+    </div>
+  );
+}

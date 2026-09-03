@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-[#fdf7ef] text-maroon-900 font-body;
+}
+
+h1, h2, h3, h4 {
+  @apply font-display;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #c23636;
+  border-radius: 10px;
+}
+::-webkit-scrollbar-track {
+  background: #fdf2f2;
+}
+
+.editable-outline {
+  outline: 2px dashed #f57c00;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
