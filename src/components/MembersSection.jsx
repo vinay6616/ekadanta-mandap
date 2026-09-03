@@ -20,10 +20,10 @@ export default function MembersSection() {
       <HorizontalCarousel
         items={members}
         autoDuration={Math.max(members.length, 3)}
-        cardWidth="w-36"
+        cardWidth="w-64"
         renderItem={(m) => (
-          <div className="flex flex-col items-center gap-3 py-4">
-            <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-white shadow-md bg-maroon-100">
+          <div className="bg-white rounded-2xl border border-maroon-100 p-6 flex flex-col items-center gap-3 h-full">
+            <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-md bg-maroon-100">
               {m.photo ? (
                 <img src={m.photo} alt={m.name} className="w-full h-full object-cover" />
               ) : (
@@ -32,14 +32,12 @@ export default function MembersSection() {
                 </div>
               )}
             </div>
-            <div className="text-center px-1">
-              <h4 className="font-display text-lg font-bold text-maroon-800 leading-tight">
-                {m.name}
-              </h4>
-              <p className="text-xs font-semibold text-saffron-600 mt-1 uppercase tracking-wide">
-                {m.role}
-              </p>
-            </div>
+            <h4 className="font-serif text-2xl font-bold text-saffron-600 text-center mt-1">
+              {m.name}
+            </h4>
+            <p className="text-sm font-semibold text-maroon-600 text-center">
+              {m.role}
+            </p>
           </div>
         )}
       />
