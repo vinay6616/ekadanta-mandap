@@ -29,7 +29,7 @@ export default function NimarjanamSection() {
             return (
               <Reveal key={n.id} delay={(i % 3) * 0.08}>
                 <div className="rounded-2xl overflow-hidden bg-white border border-maroon-100 shadow-sm hover:shadow-lg transition-shadow">
-                  <img src={n.coverImage} alt={`${n.year} nimarjanam`} className="w-full h-52 object-cover" />
+                  <img src={n.coverImage} alt={`${n.year} nimarjanam`} className="w-full aspect-[3/4] object-cover" />
                   <div className="p-5">
                     <h3 className="text-xl font-bold text-maroon-900">{n.year}</h3>
                     <p className="text-sm text-maroon-700 mt-2">{n.note}</p>
