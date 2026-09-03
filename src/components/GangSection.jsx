@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { SectionHeading } from "./Reveal.jsx";
 import Lightbox from "./Lightbox.jsx";
+
+const isVideoUrl = (url) =>
+  typeof url === "string" &&
+  /\.(mp4|mov|webm|mkv|avi)(?:\?.*)?$/i.test(url);
 
 export default function GangSection() {
   const { content } = useContent();
@@ -12,6 +16,8 @@ export default function GangSection() {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const hasManuallyScrolled = useRef(false);
   const total = gang.length;
+
+  const isActiveVideo = isVideoUrl(gang[active]);
 
   const goTo = useCallback(
     (idx) => {
@@ -25,14 +31,15 @@ export default function GangSection() {
   const prev = () => goTo((active - 1 + total) % total);
   const next = () => goTo((active + 1) % total);
 
-  // Auto-advance every 4 seconds
+  // Auto-advance every 5 seconds (videos get more time)
   useEffect(() => {
     if (!autoPlaying || total <= 1) return;
+    const delay = isActiveVideo ? 8000 : 4000;
     const interval = setInterval(() => {
       setActive((a) => (a + 1) % total);
-    }, 4000);
+    }, delay);
     return () => clearInterval(interval);
-  }, [autoPlaying, total]);
+  }, [autoPlaying, active, total, isActiveVideo]);
 
   // Resume auto-play after 3s of inactivity
   useEffect(() => {
@@ -61,23 +68,53 @@ export default function GangSection() {
           if (hasManuallyScrolled.current) setAutoPlaying(true);
         }}
       >
-        {/* Photo — one at a time, sides clipped */}
+        {/* Media — one at a time, sides clipped */}
         <div className="relative overflow-hidden rounded-2xl h-[460px] bg-maroon-100">
-          {gang.map((src, i) => (
-            <div
-              key={i}
-              className={`absolute inset-0 transition-opacity duration-500 ${
-                i === active ? "opacity-100 z-10" : "opacity-0 z-0"
-              }`}
-            >
-              <img
-                src={src}
-                alt={`Gang photo ${i + 1}`}
-                className="w-full h-full object-cover cursor-pointer"
-                onClick={() => setLightboxOpen(true)}
-              />
-            </div>
-          ))}
+          {gang.map((src, i) => {
+            const video = isVideoUrl(src);
+            return (
+              <div
+                key={i}
+                className={`absolute inset-0 transition-opacity duration-500 ${
+                  i === active ? "opacity-100 z-10" : "opacity-0 z-0"
+                }`}
+              >
+                {video ? (
+                  <video
+                    src={src}
+                    controls
+                    autoPlay={i === active}
+                    muted
+                    loop
+                    playsInline
+                    className="w-full h-full object-cover cursor-pointer"
+                    onClick={(e) => {
+                      if (e.currentTarget.paused) {
+                        e.currentTarget.play();
+                      } else {
+                        e.currentTarget.pause();
+                      }
+                    }}
+                  />
+                ) : (
+                  <img
+                    src={src}
+                    alt={`Gang photo ${i + 1}`}
+                    className="w-full h-full object-cover cursor-pointer"
+                    onClick={() => setLightboxOpen(true)}
+                  />
+                )}
+                {/* Play indicator for videos */}
+                {video && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-16 h-16 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center">
+                      <Play className="w-7 h-7 text-white fill-white" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Prev / Next arrows */}
@@ -103,7 +140,7 @@ export default function GangSection() {
         {/* Dot indicators */}
         {total > 1 && (
           <div className="flex justify-center gap-2 mt-4">
-            {gang.map((_, i) => (
+            {gang.map((src, i) => (
               <button
                 key={i}
                 onClick={() => goTo(i)}
@@ -112,7 +149,7 @@ export default function GangSection() {
                     ? "w-6 h-2.5 bg-maroon-700"
                     : "w-2.5 h-2.5 bg-maroon-200 hover:bg-maroon-400"
                 }`}
-                aria-label={`Go to photo ${i + 1}`}
+                aria-label={`Go to ${isVideoUrl(src) ? "video" : "photo"} ${i + 1}`}
               />
             ))}
           </div>
@@ -129,9 +166,10 @@ export default function GangSection() {
         )}
       </div>
 
-      {lightboxOpen && (
+      {/* Lightbox — only for images, not videos */}
+      {lightboxOpen && !isVideoUrl(gang[active]) && (
         <Lightbox
-          images={gang}
+          images={gang.filter((src) => !isVideoUrl(src))}
           startIndex={active}
           onClose={() => setLightboxOpen(false)}
         />
