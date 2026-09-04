@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload, Cloud,
+  LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload, Cloud, Save, CheckCircle,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -444,6 +444,55 @@ function MessagesPanel() {
 
 function SettingsPanel({ content, setContent, resetToDefaults }) {
   const [migration, setMigration] = useState(null); // { current, total, done }
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("idle"); // "idle" | "saving" | "success" | "error"
+  const [saveMessage, setSaveMessage] = useState("");
+
+  const saveToSupabase = async () => {
+    setSaving(true);
+    setSaveStatus("idle");
+    setSaveMessage("");
+
+    const settings = {
+      site_name: content.site.name,
+      site_logo: content.site.logo,
+      site_instagram: content.site.instagram,
+      hero_location_line: content.hero.locationLine,
+      hero_kicker: content.hero.kicker,
+      hero_tagline: content.hero.tagline,
+      hero_bg_image: content.hero.bgImage,
+      hero_event_date_iso: content.hero.eventDateISO,
+      hero_event_label: content.hero.eventLabel,
+    };
+
+    try {
+      const res = await fetch(
+        "https://iqdpudqmbtgxsfgaxbip.supabase.co/functions/v1/save-settings",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            adminPassword: "Vinnu7780",
+            entries: settings,
+          }),
+        }
+      );
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Save failed");
+      }
+
+      setSaveStatus("success");
+      setSaveMessage(`✓ Saved ${Object.keys(settings).length} settings to Supabase`);
+    } catch (err) {
+      setSaveStatus("error");
+      setSaveMessage("✗ " + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(content, null, 2)], { type: "application/json" });
@@ -578,6 +627,50 @@ function SettingsPanel({ content, setContent, resetToDefaults }) {
             <Cloud className="w-4 h-4" /> Migrate photos to Cloudinary
           </button>
         )}
+      </Card>
+
+      <Card>
+        <h3 className="font-semibold text-maroon-900">Save to Supabase</h3>
+        <p className="text-sm text-maroon-500">
+          Save site settings (name, logo, social links, hero text) to the cloud so they persist across devices and sessions.
+        </p>
+        <div className="mt-4">
+          <button
+            onClick={saveToSupabase}
+            disabled={saving}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-maroon-800 hover:bg-maroon-900 text-white text-sm font-medium rounded-full transition shadow-sm disabled:opacity-60"
+          >
+            {saving ? (
+              <>
+                <Save className="w-4 h-4 animate-spin" />
+                Saving...
+              </>
+            ) : saveStatus === "success" ? (
+              <>
+                <CheckCircle className="w-4 h-4 text-green-400" />
+                Saved!
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                Save to Supabase
+              </>
+            )}
+          </button>
+          {saveMessage && (
+            <p
+              className={`mt-2 text-sm text-center font-medium ${
+                saveStatus === "success"
+                  ? "text-green-600"
+                  : saveStatus === "error"
+                  ? "text-red-600"
+                  : "text-maroon-600"
+              }`}
+            >
+              {saveMessage}
+            </p>
+          )}
+        </div>
       </Card>
     </div>
   );

@@ -12,7 +12,7 @@ serve(async (req) => {
   }
 
   try {
-    const { key, value, adminPassword } = await req.json()
+    const { adminPassword, entries } = await req.json()
     if (adminPassword !== 'Vinnu7780') {
       return new Response('Unauthorized', { status: 401, headers: corsHeaders })
     }
@@ -22,19 +22,26 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'sb_service_role_key_placeholder'
     )
 
-    const { error } = await supabase
-      .from('site_settings')
-      .upsert({ key, value }, { onConflict: 'key' })
+    // Upsert each entry
+    const errors = []
+    for (const [key, value] of Object.entries(entries)) {
+      const { error } = await supabase
+        .from('site_settings')
+        .upsert({ key, value }, { onConflict: 'key' })
+      if (error) {
+        errors.push({ key, error: error.message })
+      }
+    }
 
-    if (error) {
-      console.error('[save-settings] DB error:', error)
-      return new Response(JSON.stringify({ error: error.message }), {
+    if (errors.length > 0) {
+      console.error('[save-settings] DB errors:', errors)
+      return new Response(JSON.stringify({ error: 'Some entries failed', details: errors }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
 
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({ success: true, saved: Object.keys(entries).length }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   } catch (err) {
