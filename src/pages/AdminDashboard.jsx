@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useContent } from "../context/ContentContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
+import { supabase } from "../lib/supabaseClient.js";
 import ImageUploader from "../components/admin/ImageUploader.jsx";
 import GalleryUploader from "../components/admin/GalleryUploader.jsx";
 import VideoUploader from "../components/admin/VideoUploader.jsx";
@@ -64,7 +65,7 @@ function AddButton({ onClick, children }) {
 }
 
 export default function AdminDashboard() {
-  const { content, setContent, resetToDefaults } = useContent();
+  const { content, setContent, resetToDefaults, migrateLocalToSupabase } = useContent();
   const { logout } = useAuth();
   const [tab, setTab] = useState(TABS[0]);
 
@@ -670,6 +671,36 @@ function SettingsPanel({ content, setContent, resetToDefaults }) {
               {saveMessage}
             </p>
           )}
+        </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-semibold text-maroon-900">Migrate local data to Supabase</h3>
+        <p className="text-sm text-maroon-500">
+          If you have edited content in this browser before, you can migrate it to Supabase now so it becomes available on all devices.
+        </p>
+        <div className="mt-4">
+          <button
+            onClick={async () => {
+              const result = await migrateLocalToSupabase();
+              setSaveStatus(result.success ? "success" : "error");
+              setSaveMessage(result.message);
+              if (result.success) {
+                // Reload content from Supabase to ensure we have the latest
+                const { data } = await supabase
+                  .from("site_content")
+                  .select("data")
+                  .eq("id", 1)
+                  .maybeSingle();
+                if (data?.data) {
+                  setContent(data.data);
+                }
+              }
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-full transition shadow-sm"
+          >
+            <Cloud className="w-4 h-4" /> Migrate local data to Supabase
+          </button>
         </div>
       </Card>
     </div>
