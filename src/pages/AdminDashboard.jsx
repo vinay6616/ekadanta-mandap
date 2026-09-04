@@ -396,7 +396,7 @@ export default function AdminDashboard() {
 
           {tab === "Messages" && <MessagesPanel />}
 
-          {tab === "Settings" && <SettingsPanel content={content} setContent={setContent} resetToDefaults={resetToDefaults} />}
+          {tab === "Settings" && <SettingsPanel content={content} setContent={setContent} resetToDefaults={resetToDefaults} migrateLocalToSupabase={migrateLocalToSupabase} />}
         </div>
       </div>
     </div>
@@ -443,7 +443,7 @@ function MessagesPanel() {
   );
 }
 
-function SettingsPanel({ content, setContent, resetToDefaults }) {
+function SettingsPanel({ content, setContent, resetToDefaults, migrateLocalToSupabase }) {
   const [migration, setMigration] = useState(null); // { current, total, done }
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState("idle"); // "idle" | "saving" | "success" | "error"
