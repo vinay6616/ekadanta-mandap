@@ -1,7 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL = "https://njpcnfxdythfbkpqkdgq.supabase.co";
-const SUPABASE_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qcGNuZnhkeXRoZmJrcHFrZGdxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg0NjcxMDEsImV4cCI6MjEwNDA0MzEwMX0.t1sQi82-f2rrMeOmfiZWJAnnCqT_mEMdZJ5JXlOoSIk";
+const SUPABASE_URL = "https://iqdpudqmbtgxsfgaxbip.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_e292zIZPzlHtJrJbZ-GKCA_tNVqkOPb";
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Note: the publishable key is safe for the browser. Writes to site_content
+// work because RLS allows public write on this single-row config table.
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: false },
+});
