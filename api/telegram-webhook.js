@@ -37,6 +37,7 @@ export const config = {
  * @returns {Promise<{ status: number, headers: Record<string,string>, body: string }>}
  */
 function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutMs = 10000 } = {}) {
+  console.log("[telegram-webhook] httpsRequest ENTERED. url:", url, "method:", method, "timeout:", timeoutMs);
   return new Promise((resolve, reject) => {
     const urlObj = new URL(url);
     const reqOptions = {
@@ -46,39 +47,33 @@ function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutM
       headers: { ...headers },
     };
 
-    let settled = false;
-    const settle = (fn) => (val) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fn(val);
-    };
-
     const timer = setTimeout(() => {
       const err = new Error(`TIMEOUT after ${timeoutMs}ms calling ${urlObj.hostname}${urlObj.pathname}`);
       err.code = "ETIMEOUT";
-      console.error("[telegram-webhook] httpsRequest timeout:", url, "after", timeoutMs, "ms");
-      settle(reject)(err);
-      // hard-destroy the socket to release resources
-      try { req.destroy(new Error("timeout-destroy")); } catch (_) {}
+      console.error("[telegram-webhook] httpsRequest TIMEOUT:", url, "after", timeoutMs, "ms");
+      try { req.destroy(err); } catch (_) {}
+      reject(err);
     }, timeoutMs);
 
     const req = https.request(reqOptions, (res) => {
       const chunks = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {
+        clearTimeout(timer);
         const bodyText = chunks.join("");
-        settle(resolve)({ status: res.statusCode, headers: res.headers, body: bodyText });
+        resolve({ status: res.statusCode, headers: res.headers, body: bodyText });
       });
       res.on("error", (err) => {
+        clearTimeout(timer);
         console.error("[telegram-webhook] res.on('error'):", err.message);
-        settle(reject)(err);
+        reject(err);
       });
     });
 
     req.on("error", (err) => {
+      clearTimeout(timer);
       console.error("[telegram-webhook] req.on('error'):", err.message, "code:", err.code);
-      settle(reject)(err);
+      reject(err);
     });
 
     if (body) {
