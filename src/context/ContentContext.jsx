@@ -91,6 +91,47 @@ export function ContentProvider({ children }) {
     return () => { cancelled = true; };
   }, []);
 
+  // Subscribe to Supabase Realtime so external writes (e.g., the Telegram
+  // bot pushing a new gang photo) immediately re-sync this tab's content.
+  // Without this, the in-memory `content` is only ever refreshed on mount
+  // or after the current user makes an edit, so admin-supplied data never
+  // appears in already-open browser tabs.
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let cancelled = false;
+    const channel = supabase
+      .channel("site_content-changes")
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "site_content" },
+        async (payload) => {
+          console.log(
+            "[ContentContext] realtime UPDATE received, new data keys:",
+            Object.keys(payload?.new?.data || {})
+          );
+          const fresh = await fetchFromSupabase();
+          if (cancelled) return;
+          if (fresh) {
+            setContent(fresh);
+            saveToLocalStorage(fresh);
+            if (typeof window !== "undefined") {
+              window.__content = fresh;
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      try {
+        supabase.removeChannel(channel);
+      } catch (e) {
+        console.error("[ContentContext] removeChannel failed:", e);
+      }
+    };
+  }, []);
+
   // === READ-MODIFY-WRITE for user edits ===
   // This is the ONLY function admin code should use to mutate state.
   // It always re-fetches the latest from Supabase, applies the change on top,
