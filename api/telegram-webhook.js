@@ -15,7 +15,7 @@
  * Required env vars (set in Vercel dashboard):
  *   TELEGRAM_BOT_TOKEN
  *   SUPABASE_URL
- *   SUPABASE_SERVICE_ROLE_KEY
+ *   SUPABASE_SERVICE_KEY
  *   CLOUDINARY_CLOUD_NAME
  *   CLOUDINARY_UPLOAD_PRESET
  */
@@ -115,9 +115,9 @@ async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
 
 function getSupabase() {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) {
-    throw new Error("Supabase env vars missing (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)");
+    throw new Error("Supabase env vars missing (SUPABASE_URL / SUPABASE_SERVICE_KEY)");
   }
   return createClient(url, key, { auth: { persistSession: false } });
 }

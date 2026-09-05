@@ -38,7 +38,7 @@ add these (one-time setup):
 |------|-----------------|
 | `TELEGRAM_BOT_TOKEN` | Message [@BotFather](https://t.me/BotFather) on Telegram → `/newbot` → copy the token |
 | `SUPABASE_URL` | Already `https://iqdpudqmbtgxsfgaxbip.supabase.co` (set by Dyad, but set it explicitly for safety) |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Supabase Dashboard → Settings → API → `service_role` (secret)** — never expose this to the browser |
+| `SUPABASE_SERVICE_KEY` | **Supabase Dashboard → Settings → API → `service_role` (secret)** — never expose this to the browser |
 | `CLOUDINARY_CLOUD_NAME` | **Cloudinary Dashboard → Settings → Account Details → Cloud Name** |
 | `CLOUDINARY_UPLOAD_PRESET` | **Cloudinary → Settings → Upload → Upload presets → "Add upload preset"** — set **Signing Mode = Unsigned**, copy the preset name |
 
