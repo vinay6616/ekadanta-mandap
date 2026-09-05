@@ -1,0 +1,481 @@
+/**
+ * Telegram bot webhook → Cloudinary → Supabase (site_content.data)
+ *
+ * Deploy as a Vercel Serverless Function (Node.js runtime).
+ * Receives POST requests from Telegram's API whenever your bot gets a message
+ * with a photo or video. Reads the caption, uploads the file to Cloudinary,
+ * merges the resulting URL into the site_content row, and replies to the user.
+ *
+ * Caption commands supported:
+ *   idol <year> cover          → set coverImage of that year's idol
+ *   idol <year> album         → append photo/video to that year's images/videos array
+ *   nimarjanam <year> cover  → set coverImage of that year's nimarjanam entry
+ *   nimarjanam <year> album  → append to that year's images/videos array
+ *   gang                      → append to content.gang (photo) or gangVideos (video)
+ *   auction <year> cover     → set coverImage of that year's auction entry
+ *   member <name> photo      → set photo of the member with matching name
+ *
+ * Required environment variables (set in Vercel → Settings → Environment Variables):
+ *   TELEGRAM_BOT_TOKEN       – obtain from @BotFather
+ *   SUPABASE_URL             – your Supabase project URL
+ *   SUPABASE_SERVICE_KEY     – service_role key (NOT the anon key)
+ *   CLOUDINARY_CLOUD_NAME    – your Cloudinary cloud name
+ *   CLOUDINARY_UPLOAD_PRESET – unsigned upload preset for that cloud
+ */
+
+import https from "https";
+import { createClient } from "@supabase/supabase-js";
+
+export const config = { runtime: "nodejs" };
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+/**
+ * Thin promise-wrapped wrapper around Node's native https module.
+ */
+function httpsRequest(url, {
+  method = "GET",
+  headers = {},
+  body = null,
+  timeoutMs = 15000,
+  responseType = "text",
+} = {}) {
+  return new Promise((resolve, reject) => {
+    const urlObj = new URL(url);
+    const reqOptions = {
+      hostname: urlObj.hostname,
+      path: urlObj.pathname + urlObj.search,
+      method,
+      headers: { "Content-Type": "application/json", ...headers },
+    };
+
+    const timer = setTimeout(() => {
+      const err = new Error(`TIMEOUT after ${timeoutMs}ms calling ${url}`);
+      err.code = "ETIMEOUT";
+      try { req.destroy(err); } catch (_) {}
+      reject(err);
+    }, timeoutMs);
+
+    const req = https.request(reqOptions, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        clearTimeout(timer);
+        const buf = Buffer.concat(chunks);
+        resolve({
+          status: res.statusCode,
+          body: responseType === "buffer" ? buf : buf.toString("utf8"),
+        });
+      });
+      res.on("error", (err) => { clearTimeout(timer); reject(err); });
+    });
+    req.on("error", (err) => { clearTimeout(timer); reject(err); });
+
+    if (body) {
+      const bodyBuf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+      reqOptions.headers["Content-Length"] = bodyBuf.length;
+      req.write(bodyBuf);
+    }
+    req.end();
+  });
+}
+
+/** Reply to a Telegram user via the bot's sendMessage API. */
+async function telegramReply(chatId, text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not set");
+  await httpsRequest(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: String(text).slice(0, 4000) }),
+    }
+  );
+}
+
+/** Download a file from Telegram: getFile path → download bytes. */
+async function downloadFromTelegram(fileId) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not set");
+
+  // Step 1: getFile → get the server-side file path
+  let res;
+  try {
+    res = await httpsRequest(
+      `https://api.telegram.org/bot${token}/getFile?file_id=${fileId}`,
+      { timeoutMs: 10000 }
+    );
+  } catch (err) {
+    throw new Error(`Telegram getFile request failed: ${err.message}`);
+  }
+
+  let fileInfo;
+  try {
+    fileInfo = JSON.parse(res.body);
+  } catch {
+    throw new Error(`Telegram getFile returned non-JSON: ${res.body.slice(0, 200)}`);
+  }
+  if (!fileInfo.ok || !fileInfo.result?.file_path) {
+    throw new Error(`Telegram getFile failed: ${fileInfo.description ?? "unknown error"}`);
+  }
+  const filePath = fileInfo.result.file_path;
+
+  // Step 2: download the actual bytes
+  let downloadRes;
+  try {
+    downloadRes = await httpsRequest(
+      `https://api.telegram.org/file/bot${token}/${filePath}`,
+      { timeoutMs: 20000, responseType: "buffer" }
+    );
+  } catch (err) {
+    throw new Error(`Telegram file download failed: ${err.message}`);
+  }
+  if (downloadRes.status !== 200 || downloadRes.body.length === 0) {
+    throw new Error(`Telegram returned HTTP ${downloadRes.status} or empty body`);
+  }
+  return { buffer: downloadRes.body, filePath };
+}
+
+/** Upload bytes to Cloudinary using the unsigned upload preset. */
+async function uploadToCloudinary(buffer, filePath, resourceType) {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET;
+  if (!cloudName || !uploadPreset) {
+    throw new Error(
+      `Cloudinary env vars missing — cloudName="${cloudName}", uploadPreset="${uploadPreset}"`
+    );
+  }
+
+  const ext = (filePath.split(".").pop() || "bin").toLowerCase();
+  const mime =
+    resourceType === "video" ? "video/mp4"
+    : ext === "png"         ? "image/png"
+    : ext === "gif"         ? "image/gif"
+    : ext === "webp"       ? "image/webp"
+    : "image/jpeg";
+
+  const boundary = `----FormBoundary${Date.now()}${Math.random().toString(36).slice(2)}`;
+
+  const parts = [
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="upload_preset"\r\n\r\n${uploadPreset}\r\n`),
+    Buffer.from(
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="tg_${Date.now()}.${ext}"\r\n` +
+      `Content-Type: ${mime}\r\n\r\n`
+    ),
+    Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ];
+  const body = Buffer.concat(parts);
+
+  let res;
+  try {
+    res = await httpsRequest(
+      `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`,
+      {
+        method: "POST",
+        headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+        body,
+        timeoutMs: 25000,
+      }
+    );
+  } catch (err) {
+    throw new Error(`Cloudinary upload request failed: ${err.message}`);
+  }
+
+  let data;
+  try {
+    data = JSON.parse(res.body);
+  } catch {
+    throw new Error(`Cloudinary returned non-JSON: ${res.body.slice(0, 200)}`);
+  }
+  if (!data.secure_url) {
+    throw new Error(
+      `Cloudinary upload failed (${res.status}): ${data.error?.message ?? res.body.slice(0, 200)}`
+    );
+  }
+  return data.secure_url;
+}
+
+// ─── Supabase helpers ──────────────────────────────────────────────────────
+
+function getSupabase() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  if (!url || !key) throw new Error("SUPABASE_URL or SUPABASE_SERVICE_KEY is not set");
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+/**
+ * Fetch the current site_content row.
+ * Returns the full `data` JSON object (the second argument to applyEdit).
+ */
+async function fetchSiteContent() {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("site_content")
+    .select("data")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) throw new Error(`Supabase read failed: ${error.message}`);
+  return data?.data ?? {};
+}
+
+/**
+ * Write the full `data` object back to site_content.
+ * Always overwrites the entire `data` column — applyEdit produces the
+ * complete next state before this is called.
+ */
+async function saveSiteContent(data) {
+  const supabase = getSupabase();
+  const { error } = await supabase
+    .from("site_content")
+    .upsert(
+      { id: 1, data, updated_at: new Date().toISOString() },
+      { onConflict: "id" }
+    );
+  if (error) throw new Error(`Supabase write failed: ${error.message}`);
+}
+
+// ─── Caption parser ────────────────────────────────────────────────────────
+
+const HELP_TEXT =
+  "Caption ఇలా రాయండి:\n" +
+  "• idol 2026 cover\n" +
+  "• idol 2026 album\n" +
+  "• nimarjanam 2025 cover\n" +
+  "• nimarjanam 2025 album\n" +
+  "• gang\n" +
+  "• auction 2025 cover\n" +
+  "• member Rakesh photo";
+
+const PATTERNS = [
+  { regex: /^idol\s+(\d{4})\s+cover$/i,  kind: "idol_cover"  },
+  { regex: /^idol\s+(\d{4})\s+album$/i,  kind: "idol_album"  },
+  { regex: /^nimarjanam\s+(\d{4})\s+cover$/i, kind: "nim_cover" },
+  { regex: /^nimarjanam\s+(\d{4})\s+album$/i, kind: "nim_album" },
+  { regex: /^gang$/i,                    kind: "gang"        },
+  { regex: /^auction\s+(\d{4})\s+cover$/i, kind: "auction_cover" },
+  { regex: /^member\s+(.+?)\s+photo$/i,  kind: "member_photo" },
+];
+
+function parseCaption(caption) {
+  if (!caption || typeof caption !== "string") return null;
+  const trimmed = caption.trim();
+  for (const p of PATTERNS) {
+    const m = trimmed.match(p.regex);
+    if (m) return { kind: p.kind, arg: m[1]?.trim() };
+  }
+  return null;
+}
+
+// ─── Edit applier ──────────────────────────────────────────────────────────
+
+/**
+ * Apply a completed upload URL to the site_content data object.
+ * The `url` argument is the final Cloudinary secure URL.
+ * The `isVideo` flag is true for video uploads, false for photos.
+ *
+ * Returns a short human-readable label for the success reply, e.g.
+ * "idol 2025 cover" or "gang photo".
+ */
+function applyEdit(data, kind, arg, url, isVideo) {
+  // Ensure all arrays exist so push() never throws
+  if (!Array.isArray(data.gang))         data.gang         = [];
+  if (!Array.isArray(data.gangVideos))   data.gangVideos   = [];
+  if (!Array.isArray(data.idols))        data.idols        = [];
+  if (!Array.isArray(data.nimarjanam))    data.nimarjanam   = [];
+  if (!Array.isArray(data.auctions))     data.auctions     = [];
+  if (!Array.isArray(data.members))      data.members      = [];
+
+  const ts = String(Date.now());
+
+  switch (kind) {
+
+    case "idol_cover": {
+      const year = arg;
+      let idol = data.idols.find((i) => String(i.year) === year);
+      if (!idol) {
+        idol = { id: `idol-tg-${ts}`, year, date: "", donor: "", status: "past",
+                  coverImage: "", images: [], videos: [] };
+        data.idols.unshift(idol);
+      }
+      idol.coverImage = url;
+      return `idol ${year} cover`;
+    }
+
+    case "idol_album": {
+      const year = arg;
+      let idol = data.idols.find((i) => String(i.year) === year);
+      if (!idol) {
+        idol = { id: `idol-tg-${ts}`, year, date: "", donor: "", status: "past",
+                  coverImage: "", images: [], videos: [] };
+        data.idols.unshift(idol);
+      }
+      if (!Array.isArray(idol.images)) idol.images = [];
+      if (!Array.isArray(idol.videos)) idol.videos = [];
+      if (isVideo) idol.videos.push(url);
+      else         idol.images.push(url);
+      return `idol ${year} album`;
+    }
+
+    case "nim_cover": {
+      const year = arg;
+      let entry = data.nimarjanam.find((n) => String(n.year) === year);
+      if (!entry) {
+        entry = { id: `nim-tg-${ts}`, year, note: "", coverImage: "", images: [], videos: [] };
+        data.nimarjanam.unshift(entry);
+      }
+      entry.coverImage = url;
+      return `nimarjanam ${year} cover`;
+    }
+
+    case "nim_album": {
+      const year = arg;
+      let entry = data.nimarjanam.find((n) => String(n.year) === year);
+      if (!entry) {
+        entry = { id: `nim-tg-${ts}`, year, note: "", coverImage: "", images: [], videos: [] };
+        data.nimarjanam.unshift(entry);
+      }
+      if (!Array.isArray(entry.images)) entry.images = [];
+      if (!Array.isArray(entry.videos)) entry.videos = [];
+      if (isVideo) entry.videos.push(url);
+      else         entry.images.push(url);
+      return `nimarjanam ${year} album`;
+    }
+
+    case "gang": {
+      if (isVideo) data.gangVideos.push(url);
+      else         data.gang.push(url);
+      return `gang ${isVideo ? "video" : "photo"}`;
+    }
+
+    case "auction_cover": {
+      const year = arg;
+      let entry = data.auctions.find((a) => String(a.year) === year);
+      if (!entry) {
+        entry = { id: `auc-tg-${ts}`, year, amount: "", wonBy: "",
+                  coverImage: "", description: "" };
+        data.auctions.unshift(entry);
+      }
+      entry.coverImage = url;
+      return `auction ${year} cover`;
+    }
+
+    case "member_photo": {
+      const name = arg.toLowerCase();
+      const member = data.members.find(
+        (m) => (m.name || "").trim().toLowerCase() === name
+      );
+      if (!member) {
+        // Return null to signal "not found" — caller handles the error reply
+        return null;
+      }
+      member.photo = url;
+      return `member ${member.name} photo`;
+    }
+
+    default:
+      throw new Error(`Unknown command kind: ${kind}`);
+  }
+}
+
+// ─── Handler ──────────────────────────────────────────────────────────────
+
+export default async function handler(req, res) {
+  // CORS pre-flight (not strictly required for Telegram webhooks but handy
+  // during local testing with curl/browser).
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "content-type");
+    return res.status(204).end();
+  }
+
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ error: "Method Not Allowed" });
+  }
+
+  const update = req.body ?? {};
+  const message = update.message ?? update.edited_message ?? {};
+
+  if (!message?.chat?.id) {
+    // No chat ID means this isn't a personal DM we can reply to — just ack it.
+    return res.status(200).json({ ok: true });
+  }
+
+  const chatId = message.chat.id;
+  const caption = (message.caption ?? "").trim();
+
+  // ── Determine media type and file ID ──────────────────────────────────────
+  let resourceType = null; // "image" | "video"
+  let fileId = null;
+
+  if (Array.isArray(message.photo) && message.photo.length > 0) {
+    // Use the largest photo (Telegram sorts by size)
+    message.photo.sort((a, b) => (b.file_size ?? 0) - (a.file_size ?? 0));
+    resourceType = "image";
+    fileId = message.photo[0].file_id;
+  } else if (message.video) {
+    resourceType = "video";
+    fileId = message.video.file_id;
+  }
+
+  // ── Validation ───────────────────────────────────────────────────────────
+  if (!resourceType || !fileId) {
+    await telegramReply(chatId,
+      "⚠️ Please send a photo or video with a caption.\n\n" + HELP_TEXT
+    );
+    return res.status(200).json({ ok: true });
+  }
+
+  if (!caption) {
+    await telegramReply(chatId,
+      "⚠️ Caption is required.\n\n" + HELP_TEXT
+    );
+    return res.status(200).json({ ok: true });
+  }
+
+  const parsed = parseCaption(caption);
+  if (!parsed) {
+    await telegramReply(chatId,
+      "⚠️ Caption format తప్పుగా ఉంది.\n\n" + HELP_TEXT
+    );
+    return res.status(200).json({ ok: true });
+  }
+
+  // ── Happy path: upload → merge → save ───────────────────────────────────
+  try {
+    // Step 1: Download from Telegram
+    const { buffer, filePath } = await downloadFromTelegram(fileId);
+
+    // Step 2: Upload to Cloudinary
+    const url = await uploadToCloudinary(buffer, filePath, resourceType);
+
+    // Step 3: Read the current site_content row
+    const content = await fetchSiteContent();
+
+    // Step 4: Apply the edit locally
+    const label = applyEdit(content, parsed.kind, parsed.arg, url, resourceType === "video");
+
+    // Special case: member not found — reply in Telugu, skip the DB write
+    if (label === null) {
+      await telegramReply(chatId, "❌ member కనిపించలేదు");
+      return res.status(200).json({ ok: true });
+    }
+
+    // Step 5: Write the merged content back to Supabase
+    await saveSiteContent(content);
+
+    await telegramReply(chatId, `✅ Added to ${label}`);
+  } catch (err) {
+    console.error("[telegram-webhook] Error:", err.message);
+    try {
+      await telegramReply(chatId, `❌ Upload failed: ${err.message}`);
+    } catch (_) {}
+  }
+
+  // Always return 200 to Telegram so it doesn't keep retrying
+  return res.status(200).json({ ok: true });
+}
