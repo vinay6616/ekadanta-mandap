@@ -181,6 +181,18 @@ async function getTelegramFile(fileId) {
 
 async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
   console.log("[telegram-webhook] uploadToCloudinary, resourceType:", resourceType);
+
+  // === DIAGNOSTIC: dump all relevant env vars ===
+  console.log("[telegram-webhook] ENV kd7sdzub:", process.env.kd7sdzub);
+  console.log("[telegram-webhook] ENV jbhovxmh:", process.env.jbhovxmh);
+  console.log("[telegram-webhook] ENV CLOUDINARY_CLOUD_NAME:", process.env.CLOUDINARY_CLOUD_NAME);
+  console.log("[telegram-webhook] ENV CLOUDINARY_UPLOAD_PRESET:", process.env.CLOUDINARY_UPLOAD_PRESET);
+  // List all env var names (values redacted) so we can see what's actually in the process env
+  console.log(
+    "[telegram-webhook] ALL ENV NAMES:",
+    Object.keys(process.env).filter((k) => /cloud|tg|preset|kd7|jbho/i.test(k))
+  );
+
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET;
   if (!cloudName || !uploadPreset) {
@@ -200,20 +212,31 @@ async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
       ? "image/gif"
       : "image/jpeg";
 
-  // Build multipart/form-data manually (no FormData API needed for single file)
+  // Build multipart/form-data with TWO parts: upload_preset + file.
+  // Unsigned uploads MUST include upload_preset; api_key/api_secret/signature must NOT be sent.
   const boundary = `----FormBoundary${Date.now()}${Math.random().toString(36).slice(2)}`;
-  const headerBuf = Buffer.from(
+  const presetPart = Buffer.from(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="upload_preset"\r\n\r\n` +
+      `${uploadPreset}\r\n`,
+    "utf8"
+  );
+  const fileHeader = Buffer.from(
     `--${boundary}\r\n` +
       `Content-Disposition: form-data; name="file"; filename="tg_${Date.now()}.${ext}"\r\n` +
       `Content-Type: ${mime}\r\n\r\n`,
     "utf8"
   );
-  const footerBuf = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
+  const fileFooter = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
   const fileBuf = Buffer.isBuffer(arrayBuffer) ? arrayBuffer : Buffer.from(arrayBuffer);
-  const bodyBuf = Buffer.concat([headerBuf, fileBuf, footerBuf]);
+  const bodyBuf = Buffer.concat([presetPart, fileHeader, fileBuf, fileFooter]);
 
   const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`;
   console.log("[telegram-webhook] Uploading to Cloudinary:", endpoint);
+  console.log(
+    "[telegram-webhook] multipart body parts: upload_preset + file, total bytes:",
+    bodyBuf.length
+  );
 
   let res;
   try {
