@@ -59,6 +59,11 @@ async function telegramReply(chatId, text) {
   }
 }
 
+function maskToken(token) {
+  if (!token || token.length < 10) return "***";
+  return token.slice(0, 10) + "***" + token.slice(-4);
+}
+
 async function getTelegramFile(fileId) {
   console.log("[telegram-webhook] getTelegramFile called with fileId:", fileId);
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -67,13 +72,21 @@ async function getTelegramFile(fileId) {
   }
   
   // 1) getFile
+  const getFileUrl = `https://api.telegram.org/bot${maskToken(token)}/getFile?file_id=${fileId}`;
   console.log("[telegram-webhook] Calling Telegram getFile API...");
-  const fileInfoRes = await fetch(
-    `https://api.telegram.org/bot${token}/getFile?file_id=${fileId}`
-  );
+  console.log("[telegram-webhook] getFile URL (token masked):", getFileUrl);
+  
+  let fileInfoRes;
+  try {
+    fileInfoRes = await fetch(getFileUrl.replace(maskToken(token), token));
+  } catch (err) {
+    console.error("[telegram-webhook] getFile fetch error:", err.message, err.stack);
+    throw new Error(`Telegram getFile fetch failed: ${err.message}`);
+  }
   console.log("[telegram-webhook] getFile response status:", fileInfoRes.status);
+  
   const fileInfo = await fileInfoRes.json();
-  console.log("[telegram-webhook] getFile response body:", JSON.stringify(fileInfo).slice(0, 500));
+  console.log("[telegram-webhook] getFile response body:", JSON.stringify(fileInfo));
   
   if (!fileInfo.ok || !fileInfo.result?.file_path) {
     throw new Error(
@@ -84,10 +97,17 @@ async function getTelegramFile(fileId) {
   console.log("[telegram-webhook] Got file path:", filePath);
 
   // 2) download bytes
+  const downloadUrl = `https://api.telegram.org/file/bot${maskToken(token)}/file/${filePath}`;
   console.log("[telegram-webhook] Downloading file from Telegram...");
-  const dlRes = await fetch(
-    `https://api.telegram.org/file/bot${token}/${filePath}`
-  );
+  console.log("[telegram-webhook] download URL (token masked):", downloadUrl);
+  
+  let dlRes;
+  try {
+    dlRes = await fetch(downloadUrl.replace(maskToken(token), token));
+  } catch (err) {
+    console.error("[telegram-webhook] file download fetch error:", err.message, err.stack);
+    throw new Error(`Telegram file download fetch failed: ${err.message}`);
+  }
   console.log("[telegram-webhook] File download response status:", dlRes.status);
   if (!dlRes.ok) {
     throw new Error(`Telegram file download failed: ${dlRes.status}`);
