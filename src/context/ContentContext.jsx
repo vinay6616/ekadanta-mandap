@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "../lib/supabaseClient.js";
 import { defaultContent } from "../data/defaultContent.js";
 import { CONTENT_STORAGE_KEY } from "../config.js";
@@ -29,7 +29,6 @@ function saveToLocalStorage(content) {
 
 async function loadFromSupabase() {
   try {
-    // No-cache fetch: force fresh read every time
     const { data, error } = await supabase
       .from("site_content")
       .select("data")
@@ -47,11 +46,6 @@ async function loadFromSupabase() {
         "[ContentContext] Loaded from Supabase. idols[0].coverImage:",
         merged.idols?.[0]?.coverImage
       );
-      console.log(
-        "[ContentContext] Full merged content (idols array):",
-        JSON.stringify(merged.idols, null, 2).slice(0, 800)
-      );
-      // Expose to window for easy inspection in DevTools
       if (typeof window !== "undefined") {
         window.__content = merged;
       }
@@ -90,74 +84,88 @@ export function ContentProvider({ children }) {
   const [content, setContent] = useState(defaultContent);
   const [loaded, setLoaded] = useState(false);
 
-  // On mount: try Supabase first, fall back to localStorage
+  // Ref to track whether the next content change is a USER edit (admin panel)
+  // vs. an internal update (Supabase fetch result, replaceAll, etc.).
+  // Persistence effect only writes to Supabase when this ref is true.
+  const userEditRef = useRef(false);
+
+  // On mount: load from Supabase. DO NOT trigger persistence.
   useEffect(() => {
     let cancelled = false;
 
     async function loadContent() {
       console.log("[ContentContext] loadContent STARTED");
 
-      // 1. Try Supabase
       const cloudContent = await loadFromSupabase();
-      console.log("[ContentContext] loadFromSupabase returned:", cloudContent ? "data found" : "null");
 
-      if (cancelled) {
-        console.log("[ContentContext] cancelled, skipping setContent");
-        return;
-      }
+      if (cancelled) return;
 
       if (cloudContent) {
-        console.log("[ContentContext] Calling setContent with cloudContent.idols[0].coverImage:", cloudContent.idols?.[0]?.coverImage);
+        console.log(
+          "[ContentContext] Setting content from Supabase, idols[0].coverImage:",
+          cloudContent.idols?.[0]?.coverImage
+        );
         setContent(cloudContent);
-        // Cache to localStorage for offline use
         saveToLocalStorage(cloudContent);
-        setLoaded(true);
-        console.log("[ContentContext] setContent + setLoaded(true) called");
-        return;
-      }
-
-      // 2. Fall back to localStorage
-      console.log("[ContentContext] No cloud content, falling back to localStorage");
-      const localContent = loadFromLocalStorage();
-      if (localContent) {
-        setContent(localContent);
-        console.log("[ContentContext] Using localStorage content, coverImage:", localContent.idols?.[0]?.coverImage);
       } else {
-        setContent(defaultContent);
-        console.log("[ContentContext] No localStorage, using defaultContent, coverImage:", defaultContent.idols?.[0]?.coverImage);
+        const localContent = loadFromLocalStorage();
+        if (localContent) {
+          console.log(
+            "[ContentContext] No cloud, using localStorage, idols[0].coverImage:",
+            localContent.idols?.[0]?.coverImage
+          );
+          setContent(localContent);
+        } else {
+          console.log("[ContentContext] No cloud, no local, using defaults");
+          setContent(defaultContent);
+        }
       }
       setLoaded(true);
-      console.log("[ContentContext] Fallback setContent + setLoaded(true) called");
     }
 
     loadContent();
     return () => { cancelled = true; };
   }, []);
 
-  // Persist every time content changes — save to both Supabase and localStorage
+  // Persist ONLY when user explicitly edits. The userEditRef guard prevents
+  // the initial Supabase fetch result (or any non-user setContent call) from
+  // overwriting cloud data with stale local state.
   useEffect(() => {
-    if (!loaded) {
-      console.log("[ContentContext] Persistence effect SKIPPED (loaded=false)");
+    if (!loaded) return;
+    if (!userEditRef.current) {
+      console.log("[ContentContext] Persistence SKIPPED (not a user edit)");
       return;
     }
 
-    console.log("[ContentContext] Persistence effect FIRED. content.idols[0].coverImage:", content.idols?.[0]?.coverImage);
+    console.log(
+      "[ContentContext] USER EDIT detected, persisting. coverImage:",
+      content.idols?.[0]?.coverImage
+    );
+    // Reset the flag immediately so subsequent non-edit setContent calls won't persist
+    userEditRef.current = false;
 
-    // Save to localStorage immediately (fast, local)
     saveToLocalStorage(content);
-
-    // Save to Supabase (async, cloud)
     saveToSupabase(content)
       .then((ok) => {
         if (ok) console.log("[ContentContext] Saved to Supabase OK");
-        else console.log("[ContentContext] Save to Supabase returned false (error was logged above)");
       })
-      .catch((e) => console.error("[ContentContext] Save to Supabase threw:", e.message));
+      .catch((e) => console.error("[ContentContext] Save threw:", e.message));
   }, [content, loaded]);
 
-  const update = useCallback((path, value) => {
+  // Update a single field by dot-path. Marks the change as a user edit so it
+  // gets persisted. ALSO fetches the latest from Supabase first, applies the
+  // change on top, then saves — preventing blind overwrites of concurrent edits
+  // (e.g., from the Telegram bot).
+  const update = useCallback(async (path, value) => {
+    // Mark as user edit BEFORE setContent
+    userEditRef.current = true;
+
+    // Fetch latest from Supabase to avoid clobbering concurrent writes
+    const latest = await loadFromSupabase();
+    const base = latest || defaultContent;
+
     setContent((prev) => {
-      const next = structuredClone(prev);
+      const next = structuredClone(base);
       const keys = path.split(".");
       let obj = next;
       for (let i = 0; i < keys.length - 1; i++) obj = obj[keys[i]];
@@ -166,9 +174,19 @@ export function ContentProvider({ children }) {
     });
   }, []);
 
-  const replaceAll = useCallback((newContent) => setContent(newContent), []);
+  // Replace entire content (used by admin "Import JSON" / "Reset" actions).
+  // Also fetches latest first to merge safely.
+  const replaceAll = useCallback(async (newContent) => {
+    userEditRef.current = true;
+    const latest = await loadFromSupabase();
+    const base = latest || defaultContent;
+    setContent({ ...base, ...newContent });
+  }, []);
 
-  const resetToDefaults = useCallback(() => setContent(defaultContent), []);
+  const resetToDefaults = useCallback(() => {
+    userEditRef.current = true;
+    setContent(defaultContent);
+  }, []);
 
   // Migrate localStorage content to Supabase (used by SettingsPanel)
   const migrateLocalToSupabase = useCallback(async () => {
