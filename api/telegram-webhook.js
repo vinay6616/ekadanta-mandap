@@ -21,6 +21,7 @@
  */
 
 import { createClient } from "@supabase/supabase-js";
+import nodeFetch from "node-fetch";
 
 export const config = {
   // Node.js runtime (default for Vercel, but pinned explicitly)
@@ -46,7 +47,7 @@ async function telegramReply(chatId, text) {
     return;
   }
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    await nodeFetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -78,7 +79,7 @@ async function getTelegramFile(fileId) {
   
   let fileInfoRes;
   try {
-    fileInfoRes = await fetch(getFileUrl.replace(maskToken(token), token));
+    fileInfoRes = await nodeFetch(getFileUrl.replace(maskToken(token), token));
   } catch (err) {
     console.error("[telegram-webhook] getFile fetch error:", err.message, err.stack);
     throw new Error(`Telegram getFile fetch failed: ${err.message}`);
@@ -103,7 +104,7 @@ async function getTelegramFile(fileId) {
   
   let dlRes;
   try {
-    dlRes = await fetch(downloadUrl.replace(maskToken(token), token));
+    dlRes = await nodeFetch(downloadUrl.replace(maskToken(token), token));
   } catch (err) {
     console.error("[telegram-webhook] file download fetch error:", err.message, err.stack);
     throw new Error(`Telegram file download fetch failed: ${err.message}`);
@@ -142,7 +143,7 @@ async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
 
   const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`;
   console.log("[telegram-webhook] Uploading to Cloudinary endpoint:", endpoint);
-  const res = await fetch(endpoint, { method: "POST", body: formData });
+  const res = await nodeFetch(endpoint, { method: "POST", body: formData });
   console.log("[telegram-webhook] Cloudinary upload response status:", res.status);
   
   if (!res.ok) {
@@ -208,13 +209,13 @@ async function saveSiteContent(supabase, newData) {
 // ---------- caption parsing ----------
 
 const PATTERNS = [
-  { regex: /^idol\\s+(\\d{4})\\s+cover$/i, kind: "idol_cover" },
-  { regex: /^idol\\s+(\\d{4})\\s+album$/i, kind: "idol_album" },
-  { regex: /^nimarjanam\\s+(\\d{4})\\s+cover$/i, kind: "nim_cover" },
-  { regex: /^nimarjanam\\s+(\\d{4})\\s+album$/i, kind: "nim_album" },
+  { regex: /^idol\s+(\d{4})\s+cover$/i, kind: "idol_cover" },
+  { regex: /^idol\s+(\d{4})\s+album$/i, kind: "idol_album" },
+  { regex: /^nimarjanam\s+(\d{4})\s+cover$/i, kind: "nim_cover" },
+  { regex: /^nimarjanam\s+(\d{4})\s+album$/i, kind: "nim_album" },
   { regex: /^gang$/i, kind: "gang" },
-  { regex: /^auction\\s+(\\d{4})\\s+cover$/i, kind: "auction_cover" },
-  { regex: /^member\\s+(.+?)\\s+photo$/i, kind: "member_photo" },
+  { regex: /^auction\s+(\d{4})\s+cover$/i, kind: "auction_cover" },
+  { regex: /^member\s+(.+?)\s+photo$/i, kind: "member_photo" },
 ];
 
 function parseCaption(caption) {
