@@ -36,8 +36,8 @@ export const config = {
  * @param {{ method?: string, headers?: Record<string,string>, body?: string | Buffer }} options
  * @returns {Promise<{ status: number, headers: Record<string,string>, body: string }>}
  */
-function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutMs = 10000 } = {}) {
-  console.log("[telegram-webhook] httpsRequest ENTERED. url:", url, "method:", method, "timeout:", timeoutMs);
+function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutMs = 10000, responseType = "text" } = {}) {
+  console.log("[telegram-webhook] httpsRequest ENTERED. url:", url, "method:", method, "timeout:", timeoutMs, "responseType:", responseType);
   return new Promise((resolve, reject) => {
     const urlObj = new URL(url);
     const reqOptions = {
@@ -60,8 +60,12 @@ function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutM
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {
         clearTimeout(timer);
-        const bodyText = chunks.join("");
-        resolve({ status: res.statusCode, headers: res.headers, body: bodyText });
+        if (responseType === "buffer") {
+          const buf = Buffer.concat(chunks);
+          resolve({ status: res.statusCode, headers: res.headers, body: buf });
+        } else {
+          resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") });
+        }
       });
       res.on("error", (err) => {
         clearTimeout(timer);
@@ -161,7 +165,8 @@ async function getTelegramFile(fileId) {
 
   let res2;
   try {
-    res2 = await httpsRequest(downloadUrl, { timeoutMs: 15000 });
+    // Request as Buffer to preserve binary data (not UTF-8 string)
+    res2 = await httpsRequest(downloadUrl, { timeoutMs: 15000, responseType: "buffer" });
     console.log("[telegram-webhook] STEP 1b: download returned, status:", res2.status);
   } catch (err) {
     console.error("[telegram-webhook] file download HTTPS error:", err.message, "code:", err.code);
@@ -173,10 +178,13 @@ async function getTelegramFile(fileId) {
     throw new Error(`Telegram file download failed: HTTP ${res2.status}`);
   }
 
-  // The response body is raw binary bytes (Buffer)
-  const arrayBuffer = Buffer.from(res2.body, "binary");
-  console.log("[telegram-webhook] Downloaded bytes, size:", arrayBuffer.length);
-  return { arrayBuffer, filePath };
+  // res2.body is now a Buffer (not a string)
+  const fileBuf = res2.body;
+  console.log("[telegram-webhook] Downloaded file size:", fileBuf.length, "bytes");
+  if (fileBuf.length === 0) {
+    throw new Error("Downloaded file is EMPTY (0 bytes) — Telegram may have returned an error page");
+  }
+  return { arrayBuffer: fileBuf, filePath };
 }
 
 async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
