@@ -36,7 +36,7 @@ export const config = {
  * @param {{ method?: string, headers?: Record<string,string>, body?: string | Buffer }} options
  * @returns {Promise<{ status: number, headers: Record<string,string>, body: string }>}
  */
-function httpsRequest(url, { method = "GET", headers = {}, body = null } = {}) {
+function httpsRequest(url, { method = "GET", headers = {}, body = null, timeoutMs = 10000 } = {}) {
   return new Promise((resolve, reject) => {
     const urlObj = new URL(url);
     const reqOptions = {
@@ -46,19 +46,42 @@ function httpsRequest(url, { method = "GET", headers = {}, body = null } = {}) {
       headers: { ...headers },
     };
 
+    let settled = false;
+    const settle = (fn) => (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(val);
+    };
+
+    const timer = setTimeout(() => {
+      const err = new Error(`TIMEOUT after ${timeoutMs}ms calling ${urlObj.hostname}${urlObj.pathname}`);
+      err.code = "ETIMEOUT";
+      console.error("[telegram-webhook] httpsRequest timeout:", url, "after", timeoutMs, "ms");
+      settle(reject)(err);
+      // hard-destroy the socket to release resources
+      try { req.destroy(new Error("timeout-destroy")); } catch (_) {}
+    }, timeoutMs);
+
     const req = https.request(reqOptions, (res) => {
       const chunks = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {
         const bodyText = chunks.join("");
-        resolve({ status: res.statusCode, headers: res.headers, body: bodyText });
+        settle(resolve)({ status: res.statusCode, headers: res.headers, body: bodyText });
+      });
+      res.on("error", (err) => {
+        console.error("[telegram-webhook] res.on('error'):", err.message);
+        settle(reject)(err);
       });
     });
 
-    req.on("error", (err) => reject(err));
+    req.on("error", (err) => {
+      console.error("[telegram-webhook] req.on('error'):", err.message, "code:", err.code);
+      settle(reject)(err);
+    });
 
     if (body) {
-      // Set Content-Length header manually to avoid chunked encoding issues
       reqOptions.headers["Content-Length"] = Buffer.isBuffer(body)
         ? body.length
         : Buffer.byteLength(body);
@@ -111,13 +134,14 @@ async function getTelegramFile(fileId) {
 
   // Step 1: getFile — get the file path from Telegram
   const getFileUrl = `https://api.telegram.org/bot${token}/getFile?file_id=${fileId}`;
-  console.log("[telegram-webhook] STEP 1a: Calling Telegram getFile API");
+  console.log("[telegram-webhook] STEP 1a: Calling Telegram getFile API, url:", getFileUrl);
 
   let res1;
   try {
-    res1 = await httpsRequest(getFileUrl);
+    res1 = await httpsRequest(getFileUrl, { timeoutMs: 10000 });
+    console.log("[telegram-webhook] STEP 1a: getFile returned, status:", res1.status);
   } catch (err) {
-    console.error("[telegram-webhook] getFile HTTPS error:", err.message);
+    console.error("[telegram-webhook] getFile HTTPS error:", err.message, "code:", err.code);
     throw new Error(`Telegram getFile HTTPS failed: ${err.message}`);
   }
   console.log("[telegram-webhook] getFile response status:", res1.status);
@@ -138,13 +162,14 @@ async function getTelegramFile(fileId) {
 
   // Step 2: download — fetch the actual file bytes from Telegram
   const downloadUrl = `https://api.telegram.org/file/bot${token}/${filePath}`;
-  console.log("[telegram-webhook] STEP 1b: Downloading file from Telegram");
+  console.log("[telegram-webhook] STEP 1b: Downloading file from Telegram, url:", downloadUrl);
 
   let res2;
   try {
-    res2 = await httpsRequest(downloadUrl);
+    res2 = await httpsRequest(downloadUrl, { timeoutMs: 15000 });
+    console.log("[telegram-webhook] STEP 1b: download returned, status:", res2.status);
   } catch (err) {
-    console.error("[telegram-webhook] file download HTTPS error:", err.message);
+    console.error("[telegram-webhook] file download HTTPS error:", err.message, "code:", err.code);
     throw new Error(`Telegram file download HTTPS failed: ${err.message}`);
   }
   console.log("[telegram-webhook] file download status:", res2.status);
@@ -203,9 +228,11 @@ async function uploadToCloudinary(arrayBuffer, filePath, resourceType) {
         "Content-Type": `multipart/form-data; boundary=${boundary}`,
       },
       body: bodyBuf,
+      timeoutMs: 20000,
     });
+    console.log("[telegram-webhook] STEP 2: Cloudinary upload returned, status:", res.status);
   } catch (err) {
-    console.error("[telegram-webhook] Cloudinary HTTPS error:", err.message);
+    console.error("[telegram-webhook] Cloudinary HTTPS error:", err.message, "code:", err.code);
     throw new Error(`Cloudinary upload HTTPS failed: ${err.message}`);
   }
   console.log("[telegram-webhook] Cloudinary response status:", res.status);
@@ -372,7 +399,7 @@ function applyEdit(content, parsed, url, isVideo) {
 // ---------- handler ----------
 
 export default async function handler(req, res) {
-  console.log("[telegram-webhook] FUNCTION INVOKED. Method:", req.method);
+  console.log("[telegram-webhook] FUNCTION INVOKED. Method:", req.method, "time:", new Date().toISOString());
 
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -381,7 +408,7 @@ export default async function handler(req, res) {
 
   // Telegram requires a quick 200 to acknowledge receipt
   res.status(200).json({ ok: true });
-  console.log("[telegram-webhook] Sent 200 OK");
+  console.log("[telegram-webhook] Sent 200 OK, time:", new Date().toISOString());
 
   const update = req.body || {};
   const message = update.message;
