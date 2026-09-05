@@ -27,38 +27,24 @@ function saveToLocalStorage(content) {
 
 // --- Supabase helpers ---
 
-async function loadFromSupabase() {
-  try {
-    const { data, error } = await supabase
-      .from("site_content")
-      .select("data")
-      .eq("id", 1)
-      .maybeSingle();
+async function fetchFromSupabase() {
+  const { data, error } = await supabase
+    .from("site_content")
+    .select("data")
+    .eq("id", 1)
+    .maybeSingle();
 
-    if (error) {
-      console.error("Failed to load content from Supabase:", error);
-      return null;
-    }
-
-    if (data && data.data) {
-      const merged = { ...defaultContent, ...data.data };
-      console.log(
-        "[ContentContext] Loaded from Supabase. idols[0].coverImage:",
-        merged.idols?.[0]?.coverImage
-      );
-      if (typeof window !== "undefined") {
-        window.__content = merged;
-      }
-      return merged;
-    }
-    return null;
-  } catch (e) {
-    console.error("Error loading content from Supabase:", e);
+  if (error) {
+    console.error("Failed to load content from Supabase:", error);
     return null;
   }
+  if (data && data.data) {
+    return { ...defaultContent, ...data.data };
+  }
+  return null;
 }
 
-async function saveToSupabase(content) {
+async function pushToSupabase(content) {
   try {
     const { error } = await supabase
       .from("site_content")
@@ -66,7 +52,6 @@ async function saveToSupabase(content) {
         { id: 1, data: content, updated_at: new Date().toISOString() },
         { onConflict: "id" }
       );
-
     if (error) {
       console.error("Failed to save content to Supabase:", error);
       return false;
@@ -84,108 +69,63 @@ export function ContentProvider({ children }) {
   const [content, setContent] = useState(defaultContent);
   const [loaded, setLoaded] = useState(false);
 
-  // Ref to track whether the next content change is a USER edit (admin panel)
-  // vs. an internal update (Supabase fetch result, replaceAll, etc.).
-  // Persistence effect only writes to Supabase when this ref is true.
-  const userEditRef = useRef(false);
-
-  // On mount: load from Supabase. DO NOT trigger persistence.
+  // On mount: load from Supabase. We do NOT auto-save here.
   useEffect(() => {
     let cancelled = false;
-
     async function loadContent() {
-      console.log("[ContentContext] loadContent STARTED");
-
-      const cloudContent = await loadFromSupabase();
-
+      const cloud = await fetchFromSupabase();
       if (cancelled) return;
-
-      if (cloudContent) {
-        console.log(
-          "[ContentContext] Setting content from Supabase, idols[0].coverImage:",
-          cloudContent.idols?.[0]?.coverImage
-        );
-        setContent(cloudContent);
-        saveToLocalStorage(cloudContent);
+      if (cloud) {
+        setContent(cloud);
+        saveToLocalStorage(cloud);
       } else {
-        const localContent = loadFromLocalStorage();
-        if (localContent) {
-          console.log(
-            "[ContentContext] No cloud, using localStorage, idols[0].coverImage:",
-            localContent.idols?.[0]?.coverImage
-          );
-          setContent(localContent);
-        } else {
-          console.log("[ContentContext] No cloud, no local, using defaults");
-          setContent(defaultContent);
-        }
+        const local = loadFromLocalStorage();
+        setContent(local || defaultContent);
       }
       setLoaded(true);
+      if (typeof window !== "undefined" && cloud) {
+        window.__content = cloud;
+      }
     }
-
     loadContent();
     return () => { cancelled = true; };
   }, []);
 
-  // Persist ONLY when user explicitly edits. The userEditRef guard prevents
-  // the initial Supabase fetch result (or any non-user setContent call) from
-  // overwriting cloud data with stale local state.
-  useEffect(() => {
-    if (!loaded) return;
-    if (!userEditRef.current) {
-      console.log("[ContentContext] Persistence SKIPPED (not a user edit)");
-      return;
-    }
+  // === READ-MODIFY-WRITE for user edits ===
+  // This is the ONLY function admin code should use to mutate state.
+  // It always re-fetches the latest from Supabase, applies the change on top,
+  // then writes the merged result back. This prevents stale local state from
+  // clobbering concurrent writes (e.g., from the Telegram bot).
+  const userEdit = useCallback(async (updater) => {
+    console.log("[ContentContext] userEdit STARTED");
 
+    // 1. Fetch fresh from Supabase (canonical source of truth)
+    const fresh = (await fetchFromSupabase()) || defaultContent;
     console.log(
-      "[ContentContext] USER EDIT detected, persisting. coverImage:",
-      content.idols?.[0]?.coverImage
+      "[ContentContext] userEdit: fresh from Supabase, idols[0].coverImage:",
+      fresh.idols?.[0]?.coverImage
     );
-    // Reset the flag immediately so subsequent non-edit setContent calls won't persist
-    userEditRef.current = false;
 
-    saveToLocalStorage(content);
-    saveToSupabase(content)
-      .then((ok) => {
-        if (ok) console.log("[ContentContext] Saved to Supabase OK");
-      })
-      .catch((e) => console.error("[ContentContext] Save threw:", e.message));
-  }, [content, loaded]);
+    // 2. Apply updater function on top of FRESH data (not stale state)
+    const next = structuredClone(fresh);
+    try {
+      await updater(next);
+    } catch (e) {
+      console.error("[ContentContext] userEdit updater threw:", e);
+    }
+    console.log(
+      "[ContentContext] userEdit: after update, idols[0].coverImage:",
+      next.idols?.[0]?.coverImage
+    );
 
-  // Update a single field by dot-path. Marks the change as a user edit so it
-  // gets persisted. ALSO fetches the latest from Supabase first, applies the
-  // change on top, then saves — preventing blind overwrites of concurrent edits
-  // (e.g., from the Telegram bot).
-  const update = useCallback(async (path, value) => {
-    // Mark as user edit BEFORE setContent
-    userEditRef.current = true;
-
-    // Fetch latest from Supabase to avoid clobbering concurrent writes
-    const latest = await loadFromSupabase();
-    const base = latest || defaultContent;
-
-    setContent((prev) => {
-      const next = structuredClone(base);
-      const keys = path.split(".");
-      let obj = next;
-      for (let i = 0; i < keys.length - 1; i++) obj = obj[keys[i]];
-      obj[keys[keys.length - 1]] = value;
-      return next;
-    });
-  }, []);
-
-  // Replace entire content (used by admin "Import JSON" / "Reset" actions).
-  // Also fetches latest first to merge safely.
-  const replaceAll = useCallback(async (newContent) => {
-    userEditRef.current = true;
-    const latest = await loadFromSupabase();
-    const base = latest || defaultContent;
-    setContent({ ...base, ...newContent });
-  }, []);
-
-  const resetToDefaults = useCallback(() => {
-    userEditRef.current = true;
-    setContent(defaultContent);
+    // 3. Update local state and persist
+    setContent(next);
+    saveToLocalStorage(next);
+    const ok = await pushToSupabase(next);
+    console.log("[ContentContext] userEdit: pushed to Supabase, ok =", ok);
+    if (typeof window !== "undefined") {
+      window.__content = next;
+    }
   }, []);
 
   // Migrate localStorage content to Supabase (used by SettingsPanel)
@@ -194,21 +134,31 @@ export function ContentProvider({ children }) {
     if (!localContent) {
       return { success: false, message: "No local data found to migrate." };
     }
-    const ok = await saveToSupabase(localContent);
+    const ok = await pushToSupabase(localContent);
     if (ok) {
       return { success: true, message: "Local data migrated to Supabase successfully." };
     }
     return { success: false, message: "Failed to migrate data to Supabase." };
   }, []);
 
+  // Reset to defaults: replaces content with defaults, persists to Supabase.
+  // Wraps in userEdit so it does read-modify-write properly.
+  const resetToDefaults = useCallback(async () => {
+    await userEdit((latest) => {
+      // Replace everything with defaults (start from defaults, then overlay)
+      const defaults = JSON.parse(JSON.stringify(defaultContent));
+      Object.keys(latest).forEach((k) => { latest[k] = defaults[k]; });
+    });
+  }, [userEdit]);
+
   return (
     <ContentContext.Provider
       value={{
         content,
-        update,
-        replaceAll,
+        loaded,
+        setContent,        // exposed for read-only consumers / SettingsPanel import preview
+        userEdit,          // ← admin dashboard must use this for all mutations
         resetToDefaults,
-        setContent,
         migrateLocalToSupabase,
       }}
     >

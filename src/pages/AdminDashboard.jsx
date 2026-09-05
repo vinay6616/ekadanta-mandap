@@ -65,48 +65,43 @@ function AddButton({ onClick, children }) {
 }
 
 export default function AdminDashboard() {
-  const { content, setContent, resetToDefaults, migrateLocalToSupabase } = useContent();
+  const { content, userEdit, resetToDefaults, migrateLocalToSupabase } = useContent();
   const { logout } = useAuth();
   const [tab, setTab] = useState(TABS[0]);
 
+  // All mutations go through userEdit() which does read-modify-write against
+  // Supabase (not the stale local state). This prevents concurrent edits made
+  // by the Telegram bot from being clobbered.
   const set = (path, value) =>
-    setContent((prev) => {
-      const next = structuredClone(prev);
+    userEdit((latest) => {
       const keys = path.split(".");
-      let o = next;
+      let o = latest;
       for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
       o[keys[keys.length - 1]] = value;
-      return next;
     });
 
   const setArrayItem = (arrPath, idx, key, value) =>
-    setContent((prev) => {
-      const next = structuredClone(prev);
+    userEdit((latest) => {
       const keys = arrPath.split(".");
-      let o = next;
+      let o = latest;
       for (const k of keys) o = o[k];
       o[idx][key] = value;
-      return next;
     });
 
   const addArrayItem = (arrPath, item) =>
-    setContent((prev) => {
-      const next = structuredClone(prev);
+    userEdit((latest) => {
       const keys = arrPath.split(".");
-      let o = next;
+      let o = latest;
       for (const k of keys) o = o[k];
       o.push(item);
-      return next;
     });
 
   const removeArrayItem = (arrPath, idx) =>
-    setContent((prev) => {
-      const next = structuredClone(prev);
+    userEdit((latest) => {
       const keys = arrPath.split(".");
-      let o = next;
+      let o = latest;
       for (const k of keys) o = o[k];
       o.splice(idx, 1);
-      return next;
     });
 
   const uid = (p) => `${p}-${Date.now()}`;
@@ -512,7 +507,10 @@ function SettingsPanel({ content, setContent, resetToDefaults, migrateLocalToSup
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
-        setContent(parsed);
+        userEdit((latest) => {
+          // Merge imported JSON on top of the fresh Supabase data
+          Object.assign(latest, parsed);
+        });
         alert("Content imported successfully.");
       } catch {
         alert("That file could not be read as valid JSON.");
@@ -525,46 +523,56 @@ function SettingsPanel({ content, setContent, resetToDefaults, migrateLocalToSup
   const migrateToCloudinary = async () => {
     if (!confirm("This will upload all base64 images to Cloudinary. Continue?")) return;
 
-    // Walk the content tree, collecting references to all base64 image fields.
-    // Each ref is { parent, key, value } so we can mutate the original object directly.
-    const refs = [];
-    const walk = (node) => {
+    // Walk the content tree, collecting base64 image field values (not references).
+    // Each entry is { path: string, value: string }.
+    const entries = [];
+    const walk = (node, path) => {
       if (Array.isArray(node)) {
-        node.forEach((item) => walk(item));
+        node.forEach((item, idx) => walk(item, `${path}[${idx}]`));
       } else if (node && typeof node === "object") {
         for (const [key, val] of Object.entries(node)) {
           if (typeof val === "string" && val.startsWith("data:image")) {
-            refs.push({ parent: node, key, value: val });
+            entries.push({ path: `${path}.${key}`, value: val });
           } else if (val && typeof val === "object") {
-            walk(val);
+            walk(val, `${path}.${key}`);
           }
         }
       }
     };
-    walk(content);
+    walk(content, "content");
 
-    if (refs.length === 0) {
+    if (entries.length === 0) {
       alert("No base64 images found — everything is already migrated!");
       return;
     }
 
-    setMigration({ current: 0, total: refs.length, done: false });
+    setMigration({ current: 0, total: entries.length, done: false });
 
-    // Upload sequentially, mutating content in-place. If anything fails we still
-    // commit whatever has been migrated so far.
-    for (let i = 0; i < refs.length; i++) {
-      const ref = refs[i];
+    // Upload sequentially, collecting the { path, url } results.
+    const migrated = [];
+    for (let i = 0; i < entries.length; i++) {
+      const { path, value } = entries[i];
       setMigration((p) => ({ ...p, current: i + 1 }));
       try {
-        const url = await uploadToCloudinary(dataUrlToFile(ref.value));
-        ref.parent[ref.key] = url;
+        const url = await uploadToCloudinary(dataUrlToFile(value));
+        migrated.push({ path, url });
       } catch (err) {
-        console.error(`Failed to migrate image: ${ref.key}`, err);
+        console.error(`Failed to migrate image: ${path}`, err);
       }
     }
 
-    setContent({ ...content });
-    setMigration({ current: refs.length, total: refs.length, done: true });
+    // Apply all migrations via userEdit so we re-fetch latest from Supabase first,
+    // then patch only the migrated paths, then save back.
+    await userEdit((latest) => {
+      for (const { path, url } of migrated) {
+        const keys = path.split(".").filter(Boolean);
+        let o = latest;
+        for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+        o[keys[keys.length - 1]] = url;
+      }
+    });
+
+    setMigration({ current: entries.length, total: entries.length, done: true });
   };
 
   return (
