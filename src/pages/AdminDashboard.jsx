@@ -70,8 +70,8 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState(TABS[0]);
 
   // All mutations go through userEdit() which does read-modify-write against
-  // Supabase (not the stale local state). This prevents concurrent edits made
-  // by the Telegram bot from being clobbered.
+  // Supabase (not the stale local state). This prevents concurrent edits from
+  // other open tabs from being clobbered.
   const set = (path, value) =>
     userEdit((latest) => {
       const keys = path.split(".");

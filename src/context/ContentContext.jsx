@@ -91,11 +91,11 @@ export function ContentProvider({ children }) {
     return () => { cancelled = true; };
   }, []);
 
-  // Subscribe to Supabase Realtime so external writes (e.g., the Telegram
-  // bot pushing a new gang photo) immediately re-sync this tab's content.
-  // Without this, the in-memory `content` is only ever refreshed on mount
-  // or after the current user makes an edit, so admin-supplied data never
-  // appears in already-open browser tabs.
+  // Subscribe to Supabase Realtime so changes to the `site_content` row are
+  // picked up live by every open tab. Without this, the in-memory `content`
+  // would only refresh on mount or after the current user makes an edit,
+  // so any external write (or another open tab saving via userEdit) would
+  // not appear here until a hard refresh.
   useEffect(() => {
     if (!supabase) return undefined;
     let cancelled = false;
@@ -136,7 +136,7 @@ export function ContentProvider({ children }) {
   // This is the ONLY function admin code should use to mutate state.
   // It always re-fetches the latest from Supabase, applies the change on top,
   // then writes the merged result back. This prevents stale local state from
-  // clobbering concurrent writes (e.g., from the Telegram bot).
+  // clobbering concurrent writes from other open tabs.
   const userEdit = useCallback(async (updater) => {
     console.log("[ContentContext] userEdit STARTED");
 
