@@ -406,57 +406,57 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  // Telegram requires a quick 200 to acknowledge receipt
-  res.status(200).json({ ok: true });
-  console.log("[telegram-webhook] Sent 200 OK, time:", new Date().toISOString());
-
   const update = req.body || {};
   const message = update.message;
 
   if (!message) {
-    console.log("[telegram-webhook] no message in update, returning");
-    return;
+    console.log("[telegram-webhook] no message in update");
+    return res.status(200).json({ ok: true });
   }
 
   const chatId = message.chat?.id;
   const caption = (message.caption || "").trim();
 
   if (!chatId) {
-    console.log("[telegram-webhook] no chatId, returning");
-    return;
+    console.log("[telegram-webhook] no chatId");
+    return res.status(200).json({ ok: true });
   }
 
+  // Determine media type & file id
+  let resourceType = null;
+  let fileId = null;
+
+  if (Array.isArray(message.photo) && message.photo.length) {
+    message.photo.sort((a, b) => (b.file_size || 0) - (a.file_size || 0));
+    resourceType = "image";
+    fileId = message.photo[0].file_id;
+  } else if (message.video) {
+    resourceType = "video";
+    fileId = message.video.file_id;
+  }
+
+  console.log("[telegram-webhook] resourceType:", resourceType, "fileId:", fileId, "caption:", JSON.stringify(caption));
+
   try {
-    // Determine media type & file id
-    let resourceType = null;
-    let fileId = null;
-
-    if (Array.isArray(message.photo) && message.photo.length) {
-      message.photo.sort((a, b) => (b.file_size || 0) - (a.file_size || 0));
-      resourceType = "image";
-      fileId = message.photo[0].file_id;
-    } else if (message.video) {
-      resourceType = "video";
-      fileId = message.video.file_id;
-    }
-
-    console.log("[telegram-webhook] resourceType:", resourceType, "fileId:", fileId, "caption:", JSON.stringify(caption));
+    // --- validation ---
 
     if (!resourceType || !fileId) {
       await telegramReply(chatId, "⚠️ Please send a photo or video with a caption.\n\n" + HELP_TEXT);
-      return;
+      return res.status(200).json({ ok: true });
     }
 
     if (!caption) {
       await telegramReply(chatId, "⚠️ Caption is required.\n\n" + HELP_TEXT);
-      return;
+      return res.status(200).json({ ok: true });
     }
 
     const parsed = parseCaption(caption);
     if (!parsed) {
       await telegramReply(chatId, "⚠️ Caption format తప్పుగా ఉంది.\n\n" + HELP_TEXT);
-      return;
+      return res.status(200).json({ ok: true });
     }
+
+    // --- all async work ---
 
     // Step 1: Download from Telegram
     console.log("[telegram-webhook] STEP 1: Downloading from Telegram");
@@ -474,9 +474,10 @@ export default async function handler(req, res) {
     // Step 4: Apply edit locally
     console.log("[telegram-webhook] STEP 4: Applying edit");
     const result = applyEdit(content, parsed, url, resourceType === "video");
+
     if (!result.ok) {
       await telegramReply(chatId, `❌ ${result.label}`);
-      return;
+      return res.status(200).json({ ok: true });
     }
 
     // Step 5: Write back to Supabase
@@ -488,8 +489,12 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error("[telegram-webhook] UNHANDLED ERROR:", err.message);
     console.error("[telegram-webhook] Error stack:", err.stack);
-    if (chatId) {
+    try {
       await telegramReply(chatId, `❌ Upload failed: ${err.message}`);
-    }
+    } catch (_) {}
   }
+
+  // Send 200 to Telegram only AFTER all async work is done
+  console.log("[telegram-webhook] ALL DONE. Sending 200 OK, time:", new Date().toISOString());
+  return res.status(200).json({ ok: true });
 }
