@@ -29,6 +29,7 @@ function saveToLocalStorage(content) {
 
 async function loadFromSupabase() {
   try {
+    // No-cache fetch: force fresh read every time
     const { data, error } = await supabase
       .from("site_content")
       .select("data")
@@ -41,7 +42,20 @@ async function loadFromSupabase() {
     }
 
     if (data && data.data) {
-      return { ...defaultContent, ...data.data };
+      const merged = { ...defaultContent, ...data.data };
+      console.log(
+        "[ContentContext] Loaded from Supabase. idols[0].coverImage:",
+        merged.idols?.[0]?.coverImage
+      );
+      console.log(
+        "[ContentContext] Full merged content (idols array):",
+        JSON.stringify(merged.idols, null, 2).slice(0, 800)
+      );
+      // Expose to window for easy inspection in DevTools
+      if (typeof window !== "undefined") {
+        window.__content = merged;
+      }
+      return merged;
     }
     return null;
   } catch (e) {
@@ -81,26 +95,39 @@ export function ContentProvider({ children }) {
     let cancelled = false;
 
     async function loadContent() {
+      console.log("[ContentContext] loadContent STARTED");
+
       // 1. Try Supabase
       const cloudContent = await loadFromSupabase();
-      if (cancelled) return;
+      console.log("[ContentContext] loadFromSupabase returned:", cloudContent ? "data found" : "null");
+
+      if (cancelled) {
+        console.log("[ContentContext] cancelled, skipping setContent");
+        return;
+      }
 
       if (cloudContent) {
+        console.log("[ContentContext] Calling setContent with cloudContent.idols[0].coverImage:", cloudContent.idols?.[0]?.coverImage);
         setContent(cloudContent);
         // Cache to localStorage for offline use
         saveToLocalStorage(cloudContent);
         setLoaded(true);
+        console.log("[ContentContext] setContent + setLoaded(true) called");
         return;
       }
 
       // 2. Fall back to localStorage
+      console.log("[ContentContext] No cloud content, falling back to localStorage");
       const localContent = loadFromLocalStorage();
       if (localContent) {
         setContent(localContent);
+        console.log("[ContentContext] Using localStorage content, coverImage:", localContent.idols?.[0]?.coverImage);
       } else {
         setContent(defaultContent);
+        console.log("[ContentContext] No localStorage, using defaultContent, coverImage:", defaultContent.idols?.[0]?.coverImage);
       }
       setLoaded(true);
+      console.log("[ContentContext] Fallback setContent + setLoaded(true) called");
     }
 
     loadContent();
@@ -109,13 +136,23 @@ export function ContentProvider({ children }) {
 
   // Persist every time content changes — save to both Supabase and localStorage
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded) {
+      console.log("[ContentContext] Persistence effect SKIPPED (loaded=false)");
+      return;
+    }
+
+    console.log("[ContentContext] Persistence effect FIRED. content.idols[0].coverImage:", content.idols?.[0]?.coverImage);
 
     // Save to localStorage immediately (fast, local)
     saveToLocalStorage(content);
 
     // Save to Supabase (async, cloud)
-    saveToSupabase(content).catch(() => {});
+    saveToSupabase(content)
+      .then((ok) => {
+        if (ok) console.log("[ContentContext] Saved to Supabase OK");
+        else console.log("[ContentContext] Save to Supabase returned false (error was logged above)");
+      })
+      .catch((e) => console.error("[ContentContext] Save to Supabase threw:", e.message));
   }, [content, loaded]);
 
   const update = useCallback((path, value) => {
