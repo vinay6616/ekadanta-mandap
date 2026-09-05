@@ -295,6 +295,8 @@ function applyEdit(content, parsed, url, isVideo) {
 // ---------- handler ----------
 
 export default async function handler(req, res) {
+  console.log("[telegram-webhook] FUNCTION INVOKED. Method:", req.method, "Path:", req.url);
+
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
@@ -303,45 +305,61 @@ export default async function handler(req, res) {
   // Telegram requires a quick 200 to acknowledge receipt.
   // We do the heavy work and reply via sendMessage asynchronously.
   res.status(200).json({ ok: true });
-
-  const update = req.body || {};
-  const message = update.message;
-  if (!message) return;
-
-  const chatId = message.chat?.id;
-  const caption = (message.caption || "").trim();
-
-  try {
-    if (!chatId) return;
-
-    // Determine media type & file id
-    let resourceType = null;
-    let fileId = null;
-    if (Array.isArray(message.photo) && message.photo.length) {
-      // pick highest resolution
-      message.photo.sort((a, b) => (b.file_size || 0) - (a.file_size || 0));
-      resourceType = "image";
-      fileId = message.photo[0].file_id;
-    } else if (message.video) {
-      resourceType = "video";
-      fileId = message.video.file_id;
-    }
-
-    if (!resourceType || !fileId) {
-      await telegramReply(
-        chatId,
-        "⚠️ Please send a photo or video with a caption.\n\n" + HELP_TEXT
-      );
+  
+    // DEBUG: log the full incoming body (safe – no secrets)
+    console.log("[telegram-webhook] Received body:", JSON.stringify(req.body).slice(0, 2000));
+  
+    const update = req.body || {};
+    const message = update.message;
+    console.log("[telegram-webhook] update keys:", Object.keys(update), "hasMessage:", !!message);
+    if (!message) {
+      console.log("[telegram-webhook] EARLY-RETURN: no message in update body");
       return;
     }
-
-    if (!caption) {
-      await telegramReply(chatId, "⚠️ Caption is required.\n\n" + HELP_TEXT);
-      return;
-    }
-
-    const parsed = parseCaption(caption);
-    if (!parsed) {
+  
+    const chatId = message.chat?.id;
+    const caption = (message.caption || "").trim();
+    console.log("[telegram-webhook] chatId:", chatId, "caption:", JSON.stringify(caption));
+  
+    try {
+      if (!chatId) {
+        console.log("[telegram-webhook] EARLY-RETURN: no chatId");
+        return;
+      }
+  
+      // Determine media type & file id
+      let resourceType = null;
+      let fileId = null;
+      if (Array.isArray(message.photo) && message.photo.length) {
+        // pick highest resolution
+        message.photo.sort((a, b) => (b.file_size || 0) - (a.file_size || 0));
+        resourceType = "image";
+        fileId = message.photo[0].file_id;
+      } else if (message.video) {
+        resourceType = "video";
+        fileId = message.video.file_id;
+      }
+  
+      console.log("[telegram-webhook] resourceType:", resourceType, "fileId:", fileId);
+  
+      if (!resourceType || !fileId) {
+        console.log("[telegram-webhook] EARLY-RETURN: no photo/video in message");
+        await telegramReply(
+          chatId,
+          "⚠️ Please send a photo or video with a caption.\n\n" + HELP_TEXT
+        );
+        return;
+      }
+  
+      if (!caption) {
+        console.log("[telegram-webhook] EARLY-RETURN: empty caption");
+        await telegramReply(chatId, "⚠️ Caption is required.\n\n" + HELP_TEXT);
+        return;
+      }
+  
+      const parsed = parseCaption(caption);
+      console.log("[telegram-webhook] parsed caption:", JSON.stringify(parsed));
+      if (!parsed) {
       await telegramReply(
         chatId,
         "⚠️ Caption format తప్పుగా ఉంది.\n\n" + HELP_TEXT
