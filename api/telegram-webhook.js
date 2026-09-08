@@ -204,6 +204,30 @@ function getSupabase() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) throw new Error("SUPABASE_URL or SUPABASE_SERVICE_KEY is not set");
+
+  // The service_role JWT contains a `ref` field that identifies the Supabase
+  // project it was issued for. If the key in the env var was copied from a
+  // different project than SUPABASE_URL points to, Supabase returns a generic
+  // "Invalid API key" error that's hard to debug. Detect the mismatch up front
+  // and surface a clear message instead.
+  try {
+    const payload = JSON.parse(
+      Buffer.from(key.split(".")[1], "base64url").toString("utf8")
+    );
+    const keyRef = payload.ref;
+    const urlRef = new URL(url).hostname.split(".")[0];
+    if (keyRef && urlRef && keyRef !== urlRef) {
+      throw new Error(
+        `SUPABASE_SERVICE_KEY project mismatch — key is for project "${keyRef}" ` +
+        `but SUPABASE_URL points to "${urlRef}". Copy the service_role key from ` +
+        `the same Supabase project as SUPABASE_URL.`
+      );
+    }
+  } catch (e) {
+    if (e.message.includes("project mismatch")) throw e;
+    // If the key isn't a parseable JWT, let Supabase return its own error.
+  }
+
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
@@ -226,16 +250,43 @@ async function fetchSiteContent() {
  * Write the full `data` object back to site_content.
  * Always overwrites the entire `data` column — applyEdit produces the
  * complete next state before this is called.
+ *
+ * After the write we re-read the row and confirm the new `updated_at`
+ * actually landed. This catches the silent-mismatch case where the
+ * service_role key in the env var belongs to a *different* Supabase
+ * project than SUPABASE_URL — the upsert succeeds on that other project
+ * but the live site never sees the change.
  */
 async function saveSiteContent(data) {
   const supabase = getSupabase();
+  const newTs = new Date().toISOString();
   const { error } = await supabase
     .from("site_content")
     .upsert(
-      { id: 1, data, updated_at: new Date().toISOString() },
+      { id: 1, data, updated_at: newTs },
       { onConflict: "id" }
     );
   if (error) throw new Error(`Supabase write failed: ${error.message}`);
+
+  // Verify the write actually persisted in THIS project.
+  const { data: row, error: readErr } = await supabase
+    .from("site_content")
+    .select("updated_at, data")
+    .eq("id", 1)
+    .maybeSingle();
+  if (readErr) throw new Error(`Supabase read-back failed: ${readErr.message}`);
+  if (!row || !row.data) {
+    throw new Error(
+      "site_content row not found after write — check SUPABASE_URL points to the correct project"
+    );
+  }
+  if (row.updated_at !== newTs) {
+    throw new Error(
+      `Write did not persist in the target project — row updated_at is still ` +
+      `"${row.updated_at}" but we wrote "${newTs}". This almost always means ` +
+      `SUPABASE_SERVICE_KEY belongs to a different Supabase project than SUPABASE_URL.`
+    );
+  }
 }
 
 // ─── Caption parser ────────────────────────────────────────────────────────
