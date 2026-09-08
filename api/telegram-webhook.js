@@ -289,62 +289,6 @@ async function saveSiteContent(data) {
   }
 }
 
-// ─── Whitelist helpers (bot_allowed_users) ──────────────────────────────────
-
-/**
- * Read the current list of allowed Telegram user IDs.
- * Returns an array of numbers, e.g. [2045019978].
- */
-async function fetchAllowedUserIds() {
-  const supabase = getSupabase();
-  const { data, error } = await supabase
-    .from("bot_allowed_users")
-    .select("user_ids")
-    .eq("id", 1)
-    .maybeSingle();
-  if (error) throw new Error(`Supabase whitelist read failed: ${error.message}`);
-  if (!data || !Array.isArray(data.user_ids)) return [];
-  return data.user_ids.map((n) => Number(n)).filter((n) => Number.isFinite(n));
-}
-
-/**
- * Replace the entire whitelist with the given array of user IDs.
- * The caller (admin) is responsible for ensuring the owner's ID is included.
- */
-async function saveAllowedUserIds(userIds) {
-  const supabase = getSupabase();
-  const arr = Array.from(userIds).map((n) => Number(n)).filter((n) => Number.isFinite(n));
-  const { error } = await supabase
-    .from("bot_allowed_users")
-    .upsert(
-      { id: 1, user_ids: arr, updated_at: new Date().toISOString() },
-      { onConflict: "id" }
-    );
-  if (error) throw new Error(`Supabase whitelist write failed: ${error.message}`);
-}
-
-/**
- * Add a single user ID to the whitelist. Idempotent.
- */
-async function addAllowedUser(userId) {
-  const current = await fetchAllowedUserIds();
-  const num = Number(userId);
-  if (Number.isFinite(num) && !current.includes(num)) {
-    current.push(num);
-    await saveAllowedUserIds(current);
-  }
-}
-
-/**
- * Remove a single user ID from the whitelist.
- */
-async function removeAllowedUser(userId) {
-  const current = await fetchAllowedUserIds();
-  const num = Number(userId);
-  const next = current.filter((n) => n !== num);
-  await saveAllowedUserIds(next);
-}
-
 // ─── Caption parser ────────────────────────────────────────────────────────
 
 const HELP_TEXT =
