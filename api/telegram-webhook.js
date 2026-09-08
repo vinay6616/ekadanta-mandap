@@ -300,7 +300,8 @@ const HELP_TEXT =
   "• gang\n" +
   "• auction 2025 cover\n" +
   "• member Rakesh photo\n" +
-  "• /approve <user_id>  (owner only - add user to whitelist)";
+  "• /allow <user_id>  (owner only - approve user)\n" +
+  "• /deny <user_id>  (owner only - deny user)";
 
 const PATTERNS = [
   { regex: /^idol\s+(\d{4})\s+cover$/i,  kind: "idol_cover"  },
@@ -457,59 +458,130 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  const chatId = message.chat.id;
+  const chatId = String(message.chat.id);
+  const ownerId = "2045019978";
+  const isOwner = chatId === ownerId;
+  const userName = message.from?.first_name || message.from?.username || `User_${chatId}`;
   const caption = (message.caption ?? "").trim();
 
-  // ── User authorization check ────────────────────────────────────────────
-  const supabase = getSupabase();
+  // Fetch current content from Supabase
   const content = await fetchSiteContent();
-  const ownerId = "2045019978";
-  const isOwner = String(chatId) === ownerId;
-  const whitelistedUserIds = content.whitelistedUserIds || [];
-  const isWhitelisted = whitelistedUserIds.includes(String(chatId));
+  const approvedUserIds = content.approvedUserIds || [];
+  const deniedUserIds = content.deniedUserIds || [];
+  const pendingRequests = content.pendingAccessRequests || [];
 
-  if (!isOwner && !isWhitelisted) {
-    // Not authorized - reply with restriction message
-    await telegramReply(chatId, "This bot is private. Contact the owner for access.");
-    return res.status(200).json({ ok: true });
+  // ── Owner commands: /allow and /deny ──────────────────────────────────
+  if (isOwner) {
+    // Handle /allow command
+    if (caption.startsWith('/allow ')) {
+      const parts = caption.split(' ');
+      if (parts.length < 2) {
+        await telegramReply(chatId, "❌ Usage: /allow <user_id>");
+        return res.status(200).json({ ok: true });
+      }
+      const userIdToAllow = parts[1];
+      if (!/^[0-9]+$/.test(userIdToAllow)) {
+        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+        return res.status(200).json({ ok: true });
+      }
+
+      // Initialize arrays if needed
+      if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+      // Check if already approved
+      if (approvedUserIds.includes(userIdToAllow)) {
+        await telegramReply(chatId, `✅ User ${userIdToAllow} is already approved.`);
+        return res.status(200).json({ ok: true });
+      }
+
+      // Remove from denied if present
+      const deniedIndex = deniedUserIds.indexOf(userIdToAllow);
+      if (deniedIndex > -1) {
+        deniedUserIds.splice(deniedIndex, 1);
+      }
+
+      // Add to approved
+      approvedUserIds.push(userIdToAllow);
+      await saveSiteContent(content);
+      await telegramReply(chatId, `✅ User ${userIdToAllow} has been approved and can now use the bot.`);
+      return res.status(200).json({ ok: true });
+    }
+
+    // Handle /deny command
+    if (caption.startsWith('/deny ')) {
+      const parts = caption.split(' ');
+      if (parts.length < 2) {
+        await telegramReply(chatId, "❌ Usage: /deny <user_id>");
+        return res.status(200).json({ ok: true });
+      }
+      const userIdToDeny = parts[1];
+      if (!/^[0-9]+$/.test(userIdToDeny)) {
+        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+        return res.status(200).json({ ok: true });
+      }
+
+      // Initialize arrays if needed
+      if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+      // Check if already denied
+      if (deniedUserIds.includes(userIdToDeny)) {
+        await telegramReply(chatId, `✅ User ${userIdToDeny} is already denied.`);
+        return res.status(200).json({ ok: true });
+      }
+
+      // Remove from approved if present
+      const approvedIndex = approvedUserIds.indexOf(userIdToDeny);
+      if (approvedIndex > -1) {
+        approvedUserIds.splice(approvedIndex, 1);
+      }
+
+      // Add to denied
+      deniedUserIds.push(userIdToDeny);
+      await saveSiteContent(content);
+      await telegramReply(chatId, `✅ User ${userIdToDeny} has been denied access.`);
+      return res.status(200).json({ ok: true });
+    }
   }
 
-  // ── Handle /approve command ────────────────────────────────────────────
-  if (caption.startsWith('/approve ')) {
-    // Only owner can approve users
-    if (!isOwner) {
-      await telegramReply(chatId, "❌ Only the bot owner can approve users.");
-      return res.status(200).json({ ok: true });
-    }
+  // ── User authorization check ──────────────────────────────────────────
+  const isApproved = approvedUserIds.includes(chatId);
+  const isDenied = deniedUserIds.includes(chatId);
 
-    const parts = caption.split(' ');
-    if (parts.length < 2) {
-      await telegramReply(chatId, "❌ Usage: /approve <user_id>");
-      return res.status(200).json({ ok: true });
-    }
-
-    const userIdToApprove = parts[1];
-    if (!/^[0-9]+$/.test(userIdToApprove)) {
-      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
-      return res.status(200).json({ ok: true });
-    }
-
-    // Initialize whitelistedUserIds if it doesn't exist
-    if (!Array.isArray(content.whitelistedUserIds)) {
-      content.whitelistedUserIds = [];
-    }
-
-    // Check if already whitelisted
-    if (content.whitelistedUserIds.includes(userIdToApprove)) {
-      await telegramReply(chatId, `✅ User ${userIdToApprove} is already whitelisted.`);
+  // Owner always has access
+  if (isOwner) {
+    // Owner has full access - proceed to normal processing
+  } else if (isApproved) {
+    // Approved user has access - proceed to normal processing
+  } else if (isDenied) {
+    // Denied user is blocked
+    await telegramReply(chatId, "❌ Access denied. Contact the owner for more information.");
+    return res.status(200).json({ ok: true });
+  } else {
+    // Unknown user - block and notify owner
+    // Check if already pending
+    const alreadyPending = pendingRequests.some((r) => r.userId === chatId);
+    if (!alreadyPending) {
+      // Add to pending requests
+      if (!Array.isArray(pendingRequests)) content.pendingAccessRequests = [];
+      content.pendingAccessRequests.push({
+        userId: chatId,
+        userName: userName,
+        timestamp: new Date().toISOString()
+      });
       await saveSiteContent(content);
-      return res.status(200).json({ ok: true });
     }
 
-    // Add to whitelist
-    content.whitelistedUserIds.push(userIdToApprove);
-    await saveSiteContent(content);
-    await telegramReply(chatId, `✅ User ${userIdToApprove} has been added to the whitelist.`);
+    // Reply to the user
+    await telegramReply(chatId, "❌ Access denied. Contact the owner for access.");
+
+    // Notify the owner
+    await telegramReply(ownerId,
+      `🔔 Access request: ${userName} (id: ${chatId})\n` +
+      `Approve చేయాలంటే: /allow ${chatId}\n` +
+      `Deny చేయాలంటే: /deny ${chatId}`
+    );
     return res.status(200).json({ ok: true });
   }
 
