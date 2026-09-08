@@ -299,7 +299,8 @@ const HELP_TEXT =
   "• nimarjanam 2025 album\n" +
   "• gang\n" +
   "• auction 2025 cover\n" +
-  "• member Rakesh photo";
+  "• member Rakesh photo\n" +
+  "• /approve <user_id>  (owner only - add user to whitelist)";
 
 const PATTERNS = [
   { regex: /^idol\s+(\d{4})\s+cover$/i,  kind: "idol_cover"  },
@@ -458,6 +459,59 @@ export default async function handler(req, res) {
 
   const chatId = message.chat.id;
   const caption = (message.caption ?? "").trim();
+
+  // ── User authorization check ────────────────────────────────────────────
+  const supabase = getSupabase();
+  const content = await fetchSiteContent();
+  const ownerId = "2045019978";
+  const isOwner = String(chatId) === ownerId;
+  const whitelistedUserIds = content.whitelistedUserIds || [];
+  const isWhitelisted = whitelistedUserIds.includes(String(chatId));
+
+  if (!isOwner && !isWhitelisted) {
+    // Not authorized - reply with restriction message
+    await telegramReply(chatId, "This bot is private. Contact the owner for access.");
+    return res.status(200).json({ ok: true });
+  }
+
+  // ── Handle /approve command ────────────────────────────────────────────
+  if (caption.startsWith('/approve ')) {
+    // Only owner can approve users
+    if (!isOwner) {
+      await telegramReply(chatId, "❌ Only the bot owner can approve users.");
+      return res.status(200).json({ ok: true });
+    }
+
+    const parts = caption.split(' ');
+    if (parts.length < 2) {
+      await telegramReply(chatId, "❌ Usage: /approve <user_id>");
+      return res.status(200).json({ ok: true });
+    }
+
+    const userIdToApprove = parts[1];
+    if (!/^[0-9]+$/.test(userIdToApprove)) {
+      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+      return res.status(200).json({ ok: true });
+    }
+
+    // Initialize whitelistedUserIds if it doesn't exist
+    if (!Array.isArray(content.whitelistedUserIds)) {
+      content.whitelistedUserIds = [];
+    }
+
+    // Check if already whitelisted
+    if (content.whitelistedUserIds.includes(userIdToApprove)) {
+      await telegramReply(chatId, `✅ User ${userIdToApprove} is already whitelisted.`);
+      await saveSiteContent(content);
+      return res.status(200).json({ ok: true });
+    }
+
+    // Add to whitelist
+    content.whitelistedUserIds.push(userIdToApprove);
+    await saveSiteContent(content);
+    await telegramReply(chatId, `✅ User ${userIdToApprove} has been added to the whitelist.`);
+    return res.status(200).json({ ok: true });
+  }
 
   // ── Determine media type and file ID ──────────────────────────────────────
   let resourceType = null; // "image" | "video"
