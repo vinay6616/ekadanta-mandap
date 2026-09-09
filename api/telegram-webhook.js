@@ -94,6 +94,38 @@ async function telegramReply(chatId, text) {
   );
 }
 
+/** Send a message to the owner with inline Approve/Deny buttons for a user. */
+async function telegramNotifyOwner(ownerId, userId, userName) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not set");
+
+  const text =
+    `🔔 Access request: ${userName} (id: ${userId})\n` +
+    ` Tap a button below to approve or deny access.`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [
+        { text: "✅ Approve", callback_data: `approve_${userId}` },
+        { text: "❌ Deny", callback_data: `deny_${userId}` },
+      ],
+    ],
+  };
+
+  await httpsRequest(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: ownerId,
+        text: String(text).slice(0, 4000),
+        reply_markup: JSON.stringify(keyboard),
+      }),
+    }
+  );
+}
+
 /** Download a file from Telegram: getFile path → download bytes. */
 async function downloadFromTelegram(fileId) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -452,6 +484,91 @@ export default async function handler(req, res) {
 
   const update = req.body ?? {};
   const message = update.message ?? update.edited_message ?? {};
+  const callbackQuery = update.callback_query ?? null;
+
+  // ── Handle inline keyboard callbacks (Approve/Deny buttons) ────────────
+  if (callbackQuery) {
+    const callbackChatId = String(callbackQuery.message?.chat?.id ?? "");
+    const callbackFromId = String(callbackQuery.from?.id ?? "");
+    const ownerId = "2045019978";
+
+    // Only the owner can act on these buttons
+    if (callbackFromId !== ownerId) {
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: "Only the bot owner can approve or deny access.",
+          }),
+        }
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    const data = callbackQuery.data ?? "";
+    const match = data.match(/^(approve|deny)_(\d+)$/);
+    if (!match) {
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ callback_query_id: callbackQuery.id }),
+        }
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    const action = match[1];
+    const userIdToChange = match[2];
+    const content = await fetchSiteContent();
+    const approvedUserIds = content.approvedUserIds || [];
+    const deniedUserIds = content.deniedUserIds || [];
+
+    if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+    if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+    if (action === "approve") {
+      const deniedIndex = deniedUserIds.indexOf(userIdToChange);
+      if (deniedIndex > -1) deniedUserIds.splice(deniedIndex, 1);
+      if (!approvedUserIds.includes(userIdToChange)) approvedUserIds.push(userIdToChange);
+      await saveSiteContent(content);
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: `✅ User ${userIdToChange} approved.`,
+          }),
+        }
+      );
+      await telegramReply(ownerId, `✅ User ${userIdToChange} has been approved and can now use the bot.`);
+    } else {
+      const approvedIndex = approvedUserIds.indexOf(userIdToChange);
+      if (approvedIndex > -1) approvedUserIds.splice(approvedIndex, 1);
+      if (!deniedUserIds.includes(userIdToChange)) deniedUserIds.push(userIdToChange);
+      await saveSiteContent(content);
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: `❌ User ${userIdToChange} denied.`,
+          }),
+        }
+      );
+      await telegramReply(ownerId, `❌ User ${userIdToChange} has been denied access.`);
+    }
+
+    return res.status(200).json({ ok: true });
+  }
 
   if (!message?.chat?.id) {
     // No chat ID means this isn't a personal DM we can reply to — just ack it.
@@ -576,12 +693,8 @@ export default async function handler(req, res) {
     // Reply to the user
     await telegramReply(chatId, "❌ Access denied. Contact the owner for access.");
 
-    // Notify the owner
-    await telegramReply(ownerId,
-      `🔔 Access request: ${userName} (id: ${chatId})\n` +
-      `Approve చేయాలంటే: /allow ${chatId}\n` +
-      `Deny చేయాలంటే: /deny ${chatId}`
-    );
+    // Notify the owner with inline Approve/Deny buttons
+    await telegramNotifyOwner(ownerId, chatId, userName);
     return res.status(200).json({ ok: true });
   }
 
