@@ -426,7 +426,107 @@ export default async function handler(req, res) {
 
   const update = req.body ?? {};
   const message = update.message ?? update.edited_message ?? {};
+  const callbackQuery = update.callback_query ?? null;
 
+  // ── Handle inline keyboard callbacks (Allow/Deny buttons) ────────────
+  if (callbackQuery) {
+    const callbackChatId = String(callbackQuery.message?.chat?.id ?? "");
+    const callbackFromId = String(callbackQuery.from?.id ?? "");
+    const ownerId = "2045019978";
+
+    // Only the owner can act on these buttons
+    if (callbackFromId !== ownerId) {
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: "Only the bot owner can approve or deny access.",
+          }),
+        }
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    const data = callbackQuery.data ?? "";
+    const match = data.match(/^(allow|deny)_(\d+)$/);
+    if (!match) {
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ callback_query_id: callbackQuery.id }),
+        }
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    const action = match[1]; // "allow" or "deny"
+    const userIdToChange = match[2];
+    const content = await fetchSiteContent();
+    const allowedUserIds = content.allowedUserIds || [];
+    const deniedUserIds = content.deniedUserIds || [];
+
+    if (!Array.isArray(allowedUserIds)) content.allowedUserIds = [];
+    if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+    if (action === "allow") {
+      // Remove from denied if present
+      const deniedIndex = deniedUserIds.indexOf(userIdToChange);
+      if (deniedIndex > -1) {
+        deniedUserIds.splice(deniedIndex, 1);
+      }
+      // Add to allowed if not already there
+      if (!allowedUserIds.includes(userIdToChange)) {
+        allowedUserIds.push(userIdToChange);
+      }
+      await saveSiteContent(content);
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: `✅ User ${userIdToChange} has been allowed.`,
+          }),
+        }
+      );
+      // Notify the user that they now have access
+      await telegramReply(userIdToChange, "✅ You have been granted access to the bot. You can now send photos/videos with captions.");
+    } else if (action === "deny") {
+      // Remove from allowed if present
+      const allowedIndex = allowedUserIds.indexOf(userIdToChange);
+      if (allowedIndex > -1) {
+        allowedUserIds.splice(allowedIndex, 1);
+      }
+      // Add to denied if not already there
+      if (!deniedUserIds.includes(userIdToChange)) {
+        deniedUserIds.push(userIdToChange);
+      }
+      await saveSiteContent(content);
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: callbackQuery.id,
+            text: `✅ User ${userIdToChange} has been denied.`,
+          }),
+        }
+      );
+      // Optionally, notify the user? The request says optionally do nothing further.
+      // We'll not notify the user to avoid spam.
+    }
+
+    return res.status(200).json({ ok: true });
+  }
+
+  // ── Handle regular messages ────────────────────────────────────────
   if (!message?.chat?.id) {
     // No chat ID means this isn't a personal DM we can reply to — just ack it.
     return res.status(200).json({ ok: true });
@@ -439,92 +539,139 @@ export default async function handler(req, res) {
   const caption = (message.caption ?? "").trim();
   const text = (message.text ?? "").trim();
 
-  // ── Owner-only check ──────────────────────────────────────────────────────
-  // This bot is private. Only the owner can use it.
-  if (!isOwner) {
-    await telegramReply(chatId, "This bot is private. Contact the owner for access.");
-    return res.status(200).json({ ok: true });
-  }
-
   // ── Owner commands: /allow and /deny ──────────────────────────────────
-  if (caption.startsWith('/allow ')) {
-    const parts = caption.split(' ');
-    if (parts.length < 2) {
-      await telegramReply(chatId, "❌ Usage: /allow <user_id>");
+  if (isOwner) {
+    // Handle /allow command
+    if (caption.startsWith('/allow ')) {
+      const parts = caption.split(' ');
+      if (parts.length < 2) {
+        await telegramReply(chatId, "❌ Usage: /allow <user_id>");
+        return res.status(200).json({ ok: true });
+      }
+      const userIdToAllow = parts[1];
+      if (!/^[0-9]+$/.test(userIdToAllow)) {
+        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+        return res.status(200).json({ ok: true });
+      }
+
+      // Initialize arrays if needed
+      const content = await fetchSiteContent();
+      const allowedUserIds = content.allowedUserIds || [];
+      const deniedUserIds = content.deniedUserIds || [];
+      if (!Array.isArray(allowedUserIds)) content.allowedUserIds = [];
+      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+      // Check if already allowed
+      if (allowedUserIds.includes(userIdToAllow)) {
+        await telegramReply(chatId, `✅ User ${userIdToAllow} is already allowed.`);
+        return res.status(200).json({ ok: true });
+      }
+
+      // Remove from denied if present
+      const deniedIndex = deniedUserIds.indexOf(userIdToAllow);
+      if (deniedIndex > -1) {
+        deniedUserIds.splice(deniedIndex, 1);
+      }
+
+      // Add to allowed
+      allowedUserIds.push(userIdToAllow);
+      await saveSiteContent(content);
+      await telegramReply(chatId, `✅ User ${userIdToAllow} has been allowed and can now use the bot.`);
       return res.status(200).json({ ok: true });
     }
-    const userIdToAllow = parts[1];
-    if (!/^[0-9]+$/.test(userIdToAllow)) {
-      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+
+    // Handle /deny command
+    if (caption.startsWith('/deny ')) {
+      const parts = caption.split(' ');
+      if (parts.length < 2) {
+        await telegramReply(chatId, "❌ Usage: /deny <user_id>");
+        return res.status(200).json({ ok: true });
+      }
+      const userIdToDeny = parts[1];
+      if (!/^[0-9]+$/.test(userIdToDeny)) {
+        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+        return res.status(200).json({ ok: true });
+      }
+
+      // Initialize arrays if needed
+      const content = await fetchSiteContent();
+      const allowedUserIds = content.allowedUserIds || [];
+      const deniedUserIds = content.deniedUserIds || [];
+      if (!Array.isArray(allowedUserIds)) content.allowedUserIds = [];
+      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+      // Check if already denied
+      if (deniedUserIds.includes(userIdToDeny)) {
+        await telegramReply(chatId, `✅ User ${userIdToDeny} is already denied.`);
+        return res.status(200).json({ ok: true });
+      }
+
+      // Remove from allowed if present
+      const allowedIndex = allowedUserIds.indexOf(userIdToDeny);
+      if (allowedIndex > -1) {
+        allowedUserIds.splice(allowedIndex, 1);
+      }
+
+      // Add to denied
+      deniedUserIds.push(userIdToDeny);
+      await saveSiteContent(content);
+      await telegramReply(chatId, `✅ User ${userIdToDeny} has been denied access.`);
       return res.status(200).json({ ok: true });
     }
-
-    // Initialize arrays if needed
-    const content = await fetchSiteContent();
-    const approvedUserIds = content.approvedUserIds || [];
-    const deniedUserIds = content.deniedUserIds || [];
-    if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
-    if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
-
-    // Check if already approved
-    if (approvedUserIds.includes(userIdToAllow)) {
-      await telegramReply(chatId, `✅ User ${userIdToAllow} is already approved.`);
-      return res.status(200).json({ ok: true });
-    }
-
-    // Remove from denied if present
-    const deniedIndex = deniedUserIds.indexOf(userIdToAllow);
-    if (deniedIndex > -1) {
-      deniedUserIds.splice(deniedIndex, 1);
-    }
-
-    // Add to approved
-    approvedUserIds.push(userIdToAllow);
-    await saveSiteContent(content);
-    await telegramReply(chatId, `✅ User ${userIdToAllow} has been approved and can now use the bot.`);
-    return res.status(200).json({ ok: true });
   }
 
-  // Handle /deny command
-  if (caption.startsWith('/deny ')) {
-    const parts = caption.split(' ');
-    if (parts.length < 2) {
-      await telegramReply(chatId, "❌ Usage: /deny <user_id>");
-      return res.status(200).json({ ok: true });
-    }
-    const userIdToDeny = parts[1];
-    if (!/^[0-9]+$/.test(userIdToDeny)) {
-      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
-      return res.status(200).json({ ok: true });
-    }
-
-    // Initialize arrays if needed
+  // ── Non-owner access control ────────────────────────────────────────
+  if (!isOwner) {
     const content = await fetchSiteContent();
-    const approvedUserIds = content.approvedUserIds || [];
+    const allowedUserIds = content.allowedUserIds || [];
     const deniedUserIds = content.deniedUserIds || [];
-    if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+
+    // Ensure arrays exist
+    if (!Array.isArray(allowedUserIds)) content.allowedUserIds = [];
     if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
 
-    // Check if already denied
-    if (deniedUserIds.includes(userIdToDeny)) {
-      await telegramReply(chatId, `✅ User ${userIdToDeny} is already denied.`);
+    // If the user is already allowed, let them proceed to media handling (but not to owner commands)
+    if (allowedUserIds.includes(chatId)) {
+      // Fall through to media handling below
+    } 
+    // If the user is denied, block them and reply with private message
+    else if (deniedUserIds.includes(chatId)) {
+      await telegramReply(chatId, "This bot is private. Contact the owner for access.");
+      return res.status(200).json({ ok: true });
+    } 
+    // If the user is neither allowed nor denied, block them and notify the owner
+    else {
+      // Reply to the user
+      await telegramReply(chatId, "This bot is private. Contact the owner for access.");
+      
+      // Notify the owner with inline buttons
+      const keyboard = {
+        inline_keyboard: [
+          [
+            { text: "✅ Allow", callback_data: `allow_${chatId}` },
+            { text: "❌ Deny", callback_data: `deny_${chatId}` },
+          ],
+        ],
+      };
+      await httpsRequest(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: ownerId,
+            text: `🔔 Access request: ${userName} (id: ${chatId})`,
+            reply_markup: JSON.stringify(keyboard),
+          }),
+        }
+      );
+      // Do not process the message further (they are not allowed yet)
       return res.status(200).json({ ok: true });
     }
-
-    // Remove from approved if present
-    const approvedIndex = approvedUserIds.indexOf(userIdToDeny);
-    if (approvedIndex > -1) {
-      approvedUserIds.splice(approvedIndex, 1);
-    }
-
-    // Add to denied
-    deniedUserIds.push(userIdToDeny);
-    await saveSiteContent(content);
-    await telegramReply(chatId, `✅ User ${userIdToDeny} has been denied access.`);
-    return res.status(200).json({ ok: true });
   }
 
   // ── Determine media type and file ID ──────────────────────────────────────
+  // (Only reached if owner or allowed non-owner)
   let resourceType = null; // "image" | "video"
   let fileId = null;
 
