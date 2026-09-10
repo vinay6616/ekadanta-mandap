@@ -1,21 +1,33 @@
 import React, { useState } from "react";
 import { Send, CheckCircle2 } from "lucide-react";
+import { supabase } from "../lib/supabaseClient.js";
 import { SectionHeading, Reveal } from "./Reveal.jsx";
 
-const MESSAGES_KEY = "sb_feedback_messages";
 const MAX_LEN = 2000;
 
 export default function FeedbackSection() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (!email || !message) return;
-    const existing = JSON.parse(localStorage.getItem(MESSAGES_KEY) || "[]");
-    existing.unshift({ email, message, date: new Date().toISOString() });
-    localStorage.setItem(MESSAGES_KEY, JSON.stringify(existing));
+    if (!email.trim() || !message.trim() || sending) return;
+
+    setSending(true);
+    setError("");
+    const { error: submitError } = await supabase.functions.invoke("messages", {
+      body: { action: "submit", email, message },
+    });
+    setSending(false);
+
+    if (submitError) {
+      setError("We couldn't send your message. Please try again.");
+      return;
+    }
+
     setSent(true);
     setEmail("");
     setMessage("");
@@ -55,17 +67,17 @@ export default function FeedbackSection() {
             />
             <p className="text-xs text-maroon-400 text-right mt-1">{message.length} / {MAX_LEN}</p>
           </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-maroon-800 text-white font-semibold hover:bg-maroon-900 transition"
+            disabled={sending}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-maroon-800 text-white font-semibold hover:bg-maroon-900 transition disabled:cursor-not-allowed disabled:opacity-60"
           >
             {sent ? <CheckCircle2 className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-            {sent ? "Sent - thank you!" : "Send Message"}
+            {sent ? "Sent - thank you!" : sending ? "Sending..." : "Send Message"}
           </button>
         </form>
       </Reveal>
     </section>
   );
 }
-
-export { MESSAGES_KEY };
