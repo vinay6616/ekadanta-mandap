@@ -94,6 +94,41 @@ async function telegramReply(chatId, text) {
   );
 }
 
+/**
+ * Send a DM to the owner with inline Approve / Deny buttons
+ * so they can grant access without typing /allow or /deny.
+ */
+async function telegramNotifyOwner(ownerId, userId, userName) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not set");
+
+  const text =
+    `🔔 Access request: ${userName} (id: ${userId})\n` +
+    `Tap a button below to approve or deny access.`;
+
+  const keyboard = {
+    inline_keyboard: [
+      [
+        { text: "✅ Approve", callback_data: `approve_${userId}` },
+        { text: "❌ Deny",    callback_data: `deny_${userId}` },
+      ],
+    ],
+  };
+
+  await httpsRequest(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: ownerId,
+        text: String(text).slice(0, 4000),
+        reply_markup: JSON.stringify(keyboard),
+      }),
+    }
+  );
+}
+
 /** Download a file from Telegram: getFile path → download bytes. */
 async function downloadFromTelegram(fileId) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
