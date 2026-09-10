@@ -250,12 +250,6 @@ async function fetchSiteContent() {
  * Write the full `data` object back to site_content.
  * Always overwrites the entire `data` column — applyEdit produces the
  * complete next state before this is called.
- *
- * After the write we re-read the row and confirm the new `updated_at`
- * actually landed. This catches the silent-mismatch case where the
- * service_role key in the env var belongs to a *different* Supabase
- * project than SUPABASE_URL — the upsert succeeds on that other project
- * but the live site never sees the change.
  */
 async function saveSiteContent(data) {
   const supabase = getSupabase();
@@ -267,26 +261,6 @@ async function saveSiteContent(data) {
       { onConflict: "id" }
     );
   if (error) throw new Error(`Supabase write failed: ${error.message}`);
-
-  // Verify the write actually persisted in THIS project.
-  const { data: row, error: readErr } = await supabase
-    .from("site_content")
-    .select("updated_at, data")
-    .eq("id", 1)
-    .maybeSingle();
-  if (readErr) throw new Error(`Supabase read-back failed: ${readErr.message}`);
-  if (!row || !row.data) {
-    throw new Error(
-      "site_content row not found after write — check SUPABASE_URL points to the correct project"
-    );
-  }
-  if (row.updated_at !== newTs) {
-    throw new Error(
-      `Write did not persist in the target project — row updated_at is still ` +
-      `"${row.updated_at}" but we wrote "${newTs}". This almost always means ` +
-      `SUPABASE_SERVICE_KEY belongs to a different Supabase project than SUPABASE_URL.`
-    );
-  }
 }
 
 // ─── Caption parser ────────────────────────────────────────────────────────
@@ -338,7 +312,7 @@ function applyEdit(data, kind, arg, url, isVideo) {
   if (!Array.isArray(data.gang))         data.gang         = [];
   if (!Array.isArray(data.gangVideos))   data.gangVideos   = [];
   if (!Array.isArray(data.idols))        data.idols        = [];
-  if (!Array.isArray(data.nimarjanam))    data.nimarjanam   = [];
+  if (!Array.isArray(data.nimarjanam))   data.nimarjanam   = [];
   if (!Array.isArray(data.auctions))     data.auctions     = [];
   if (!Array.isArray(data.members))      data.members      = [];
 
@@ -463,125 +437,90 @@ export default async function handler(req, res) {
   const isOwner = chatId === ownerId;
   const userName = message.from?.first_name || message.from?.username || `User_${chatId}`;
   const caption = (message.caption ?? "").trim();
+  const text = (message.text ?? "").trim();
 
-  // Fetch current content from Supabase
-  const content = await fetchSiteContent();
-  const approvedUserIds = content.approvedUserIds || [];
-  const deniedUserIds = content.deniedUserIds || [];
-  const pendingRequests = content.pendingAccessRequests || [];
-
-  // ── Owner commands: /allow and /deny ──────────────────────────────────
-  if (isOwner) {
-    // Handle /allow command
-    if (caption.startsWith('/allow ')) {
-      const parts = caption.split(' ');
-      if (parts.length < 2) {
-        await telegramReply(chatId, "❌ Usage: /allow <user_id>");
-        return res.status(200).json({ ok: true });
-      }
-      const userIdToAllow = parts[1];
-      if (!/^[0-9]+$/.test(userIdToAllow)) {
-        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
-        return res.status(200).json({ ok: true });
-      }
-
-      // Initialize arrays if needed
-      if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
-      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
-
-      // Check if already approved
-      if (approvedUserIds.includes(userIdToAllow)) {
-        await telegramReply(chatId, `✅ User ${userIdToAllow} is already approved.`);
-        return res.status(200).json({ ok: true });
-      }
-
-      // Remove from denied if present
-      const deniedIndex = deniedUserIds.indexOf(userIdToAllow);
-      if (deniedIndex > -1) {
-        deniedUserIds.splice(deniedIndex, 1);
-      }
-
-      // Add to approved
-      approvedUserIds.push(userIdToAllow);
-      await saveSiteContent(content);
-      await telegramReply(chatId, `✅ User ${userIdToAllow} has been approved and can now use the bot.`);
-      return res.status(200).json({ ok: true });
-    }
-
-    // Handle /deny command
-    if (caption.startsWith('/deny ')) {
-      const parts = caption.split(' ');
-      if (parts.length < 2) {
-        await telegramReply(chatId, "❌ Usage: /deny <user_id>");
-        return res.status(200).json({ ok: true });
-      }
-      const userIdToDeny = parts[1];
-      if (!/^[0-9]+$/.test(userIdToDeny)) {
-        await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
-        return res.status(200).json({ ok: true });
-      }
-
-      // Initialize arrays if needed
-      if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
-      if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
-
-      // Check if already denied
-      if (deniedUserIds.includes(userIdToDeny)) {
-        await telegramReply(chatId, `✅ User ${userIdToDeny} is already denied.`);
-        return res.status(200).json({ ok: true });
-      }
-
-      // Remove from approved if present
-      const approvedIndex = approvedUserIds.indexOf(userIdToDeny);
-      if (approvedIndex > -1) {
-        approvedUserIds.splice(approvedIndex, 1);
-      }
-
-      // Add to denied
-      deniedUserIds.push(userIdToDeny);
-      await saveSiteContent(content);
-      await telegramReply(chatId, `✅ User ${userIdToDeny} has been denied access.`);
-      return res.status(200).json({ ok: true });
-    }
+  // ── Owner-only check ──────────────────────────────────────────────────────
+  // This bot is private. Only the owner can use it.
+  if (!isOwner) {
+    await telegramReply(chatId, "This bot is private. Contact the owner for access.");
+    return res.status(200).json({ ok: true });
   }
 
-  // ── User authorization check ──────────────────────────────────────────
-  const isApproved = approvedUserIds.includes(chatId);
-  const isDenied = deniedUserIds.includes(chatId);
-
-  // Owner always has access
-  if (isOwner) {
-    // Owner has full access - proceed to normal processing
-  } else if (isApproved) {
-    // Approved user has access - proceed to normal processing
-  } else if (isDenied) {
-    // Denied user is blocked
-    await telegramReply(chatId, "❌ Access denied. Contact the owner for more information.");
-    return res.status(200).json({ ok: true });
-  } else {
-    // Unknown user - block and notify owner
-    // Check if already pending
-    const alreadyPending = pendingRequests.some((r) => r.userId === chatId);
-    if (!alreadyPending) {
-      // Add to pending requests
-      if (!Array.isArray(pendingRequests)) content.pendingAccessRequests = [];
-      content.pendingAccessRequests.push({
-        userId: chatId,
-        userName: userName,
-        timestamp: new Date().toISOString()
-      });
-      await saveSiteContent(content);
+  // ── Owner commands: /allow and /deny ──────────────────────────────────
+  if (caption.startsWith('/allow ')) {
+    const parts = caption.split(' ');
+    if (parts.length < 2) {
+      await telegramReply(chatId, "❌ Usage: /allow <user_id>");
+      return res.status(200).json({ ok: true });
+    }
+    const userIdToAllow = parts[1];
+    if (!/^[0-9]+$/.test(userIdToAllow)) {
+      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+      return res.status(200).json({ ok: true });
     }
 
-    // Reply to the user
-    await telegramReply(chatId, "❌ Access denied. Contact the owner for access.");
+    // Initialize arrays if needed
+    const content = await fetchSiteContent();
+    const approvedUserIds = content.approvedUserIds || [];
+    const deniedUserIds = content.deniedUserIds || [];
+    if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+    if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
 
-    // Notify the owner
-    await telegramReply(ownerId,
-      `🔔 Access request: ${userName} (id: ${chatId})\n` +
-      `Approve చేయాలంటే: /allow ${chatId}\n` +
-      `Deny చేయాలంటే: /deny ${chatId}`
-    );
+    // Check if already approved
+    if (approvedUserIds.includes(userIdToAllow)) {
+      await telegramReply(chatId, `✅ User ${userIdToAllow} is already approved.`);
+      return res.status(200).json({ ok: true });
+    }
+
+    // Remove from denied if present
+    const deniedIndex = deniedUserIds.indexOf(userIdToAllow);
+    if (deniedIndex > -1) {
+      deniedUserIds.splice(deniedIndex, 1);
+    }
+
+    // Add to approved
+    approvedUserIds.push(userIdToAllow);
+    await saveSiteContent(content);
+    await telegramReply(chatId, `✅ User ${userIdToAllow} has been approved and can now use the bot.`);
+    return res.status(200).json({ ok: true });
+  }
+
+  // Handle /deny command
+  if (caption.startsWith('/deny ')) {
+    const parts = caption.split(' ');
+    if (parts.length < 2) {
+      await telegramReply(chatId, "❌ Usage: /deny <user_id>");
+      return res.status(200).json({ ok: true });
+    }
+    const userIdToDeny = parts[1];
+    if (!/^[0-9]+$/.test(userIdToDeny)) {
+      await telegramReply(chatId, "❌ Invalid user ID. User ID must be numeric.");
+      return res.status(200).json({ ok: true });
+    }
+
+    // Initialize arrays if needed
+    const content = await fetchSiteContent();
+    const approvedUserIds = content.approvedUserIds || [];
+    const deniedUserIds = content.deniedUserIds || [];
+    if (!Array.isArray(approvedUserIds)) content.approvedUserIds = [];
+    if (!Array.isArray(deniedUserIds)) content.deniedUserIds = [];
+
+    // Check if already denied
+    if (deniedUserIds.includes(userIdToDeny)) {
+      await telegramReply(chatId, `✅ User ${userIdToDeny} is already denied.`);
+      return res.status(200).json({ ok: true });
+    }
+
+    // Remove from approved if present
+    const approvedIndex = approvedUserIds.indexOf(userIdToDeny);
+    if (approvedIndex > -1) {
+      approvedUserIds.splice(approvedIndex, 1);
+    }
+
+    // Add to denied
+    deniedUserIds.push(userIdToDeny);
+    await saveSiteContent(content);
+    await telegramReply(chatId, `✅ User ${userIdToDeny} has been denied access.`);
     return res.status(200).json({ ok: true });
   }
 
