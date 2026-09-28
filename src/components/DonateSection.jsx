@@ -18,12 +18,9 @@ export default function DonateSection() {
     }
   };
 
-  const payeeAddress = d.upiId.trim();
-  const payeeName = content.site.name.trim();
-  const upiLink =
-    `upi://pay?pa=${encodeURIComponent(payeeAddress)}` +
-    `&pn=${encodeURIComponent(payeeName)}` +
-    "&cu=INR";
+  const upiLink = `upi://pay?pa=${encodeURIComponent(d.upiId)}&pn=${encodeURIComponent(
+    content.site.name
+  )}&tn=Donation&cu=INR`;
 
   return (
     <section id="donate" className="max-w-6xl mx-auto px-6 py-20">
