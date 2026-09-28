@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   LayoutDashboard, LogOut, ExternalLink, Plus, Trash2, RotateCcw, Download, Upload, Cloud, Save, CheckCircle,
@@ -6,10 +6,10 @@ import {
 import { useContent } from "../context/ContentContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { supabase } from "../lib/supabaseClient.js";
-import { ADMIN_PASSWORD } from "../config.js";
 import ImageUploader from "../components/admin/ImageUploader.jsx";
 import GalleryUploader from "../components/admin/GalleryUploader.jsx";
 import VideoUploader from "../components/admin/VideoUploader.jsx";
+import { MESSAGES_KEY } from "../components/FeedbackSection.jsx";
 import { uploadToCloudinary } from "../utils/cloudinaryUpload.js";
 
 const TABS = [
@@ -399,55 +399,41 @@ export default function AdminDashboard() {
 }
 
 function MessagesPanel() {
-  const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [messages] = useState(() => JSON.parse(localStorage.getItem(MESSAGES_KEY) || "[]"));
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadMessages() {
-      const { data, error: loadError } = await supabase.functions.invoke("messages", {
-        body: { action: "list", adminPassword: ADMIN_PASSWORD },
-      });
-      if (cancelled) return;
-
-      if (loadError) {
-        setError("Unable to load messages. Please try again.");
-      } else {
-        setMessages(data?.messages ?? []);
-      }
-      setLoading(false);
+  const clear = () => {
+    if (confirm("Delete all saved messages on this device?")) {
+      localStorage.removeItem(MESSAGES_KEY);
+      window.location.reload();
     }
-
-    loadMessages();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  };
 
   return (
     <Card>
-      <h3 className="font-semibold text-maroon-900">Advice / concern submissions</h3>
-      {loading ? (
-        <p className="text-sm text-maroon-500">Loading messages...</p>
-      ) : error ? (
-        <p className="text-sm text-red-600">{error}</p>
-      ) : messages.length === 0 ? (
-        <p className="text-sm text-maroon-500">No messages yet.</p>
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold text-maroon-900">Advice / concern submissions</h3>
+        {messages.length > 0 && (
+          <button onClick={clear} className="text-sm text-red-600 hover:text-red-700">
+            Clear all
+          </button>
+        )}
+      </div>
+      {messages.length === 0 ? (
+        <p className="text-sm text-maroon-500">No messages yet. Submissions saved on this device will show up here.</p>
       ) : (
         <div className="space-y-3">
-          {messages.map((item) => (
-            <div key={item.id} className="border border-maroon-100 rounded-lg p-3">
-              <p className="text-sm font-medium text-maroon-800">{item.email}</p>
-              <p className="text-xs text-maroon-400">
-                {new Date(item.created_at).toLocaleString()}
-              </p>
-              <p className="text-sm text-maroon-700 mt-1 whitespace-pre-wrap">{item.message}</p>
+          {messages.map((m, i) => (
+            <div key={i} className="border border-maroon-100 rounded-lg p-3">
+              <p className="text-sm font-medium text-maroon-800">{m.email}</p>
+              <p className="text-xs text-maroon-400">{new Date(m.date).toLocaleString()}</p>
+              <p className="text-sm text-maroon-700 mt-1">{m.message}</p>
             </div>
           ))}
         </div>
       )}
+      <p className="text-xs text-maroon-400 pt-2 border-t border-maroon-50">
+        Note: messages are saved only in this browser. See the README for wiring this form to a real email/service.
+      </p>
     </Card>
   );
 }
