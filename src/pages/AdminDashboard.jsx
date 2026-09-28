@@ -95,15 +95,6 @@ export default function AdminDashboard() {
       for (const k of keys) o = o[k];
       o.push(item);
     });
-
-  const removeArrayItem = (arrPath, idx) =>
-    userEdit((latest) => {
-      const keys = arrPath.split(".");
-      let o = latest;
-      for (const k of keys) o = o[k];
-      o.splice(idx, 1);
-    });
-
   const uid = (p) => `${p}-${Date.now()}`;
 
   return (
