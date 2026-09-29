@@ -89,13 +89,22 @@ export default function AdminDashboard() {
     });
 
   const addArrayItem = (arrPath, item) =>
-    userEdit((latest) => {
-      const keys = arrPath.split(".");
-      let o = latest;
-      for (const k of keys) o = o[k];
-      o.push(item);
-    });
-  const uid = (p) => `${p}-${Date.now()}`;
+      userEdit((latest) => {
+        const keys = arrPath.split(".");
+        let o = latest;
+        for (const k of keys) o = o[k];
+        o.push(item);
+      });
+  
+    const removeArrayItem = (arrPath, idx) =>
+      userEdit((latest) => {
+        const keys = arrPath.split(".");
+        let o = latest;
+        for (const k of keys) o = o[k];
+        o.splice(idx, 1);
+      });
+  
+    const uid = (p) => `${p}-${Date.now()}`;
 
   return (
     <div className="min-h-screen bg-maroon-50/50">
