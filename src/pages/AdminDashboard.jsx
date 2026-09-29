@@ -93,7 +93,7 @@ export default function AdminDashboard() {
         const keys = arrPath.split(".");
         let o = latest;
         for (const k of keys) o = o[k];
-        o.push(item);
+        o.unshift(item);
       });
   
     const removeArrayItem = (arrPath, idx) =>
