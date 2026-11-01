@@ -1,110 +1,165 @@
-# Community Festival Site (Vite + React + Tailwind)
+# 🪔 Ekadanta Mandap — Community Festival Website
 
-A one-page community/festival site with a built-in password-protected admin
-dashboard, cloned in spirit from a Ganesh Chaturthi group site: hero with a
-countdown timer, year-by-year idol gallery (with **idol donor** instead of
-sponsor), immersion (nimarjanam) albums, lucky-draw winners, laddu auction
-highlight, group photos, member grid, UPI donate card, contact section, and
-an advice/concern form. Same section order and scroll animations as the
-original, no "Sponsors" section, and no redirect to Google Photos - photo
-albums render inside the site with a lightbox instead.
+A modern, single-page website for a community Ganesh festival committee. It showcases the festival year by year, with an idol gallery, immersion albums, lucky-draw winners, laddu auction highlights, member profiles, UPI donations, and a built-in admin dashboard for managing every section without touching code.
 
-## 1. Run it locally
+🌐 **Live Demo:** [ekadanta-mandap.vercel.app](https://ekadanta-mandap.vercel.app)
 
-```bash
-npm install
-npm run dev
+<!-- VERIFY: add a screenshot. Create a docs/ folder, add screenshot.png, then uncomment the line below. -->
+<!-- ![Home page preview](docs/screenshot.png) -->
+
+---
+
+## 🚀 Project Overview
+
+Ekadanta Mandap is a responsive, one-page community site built with **React, Vite and Tailwind CSS**. Visitors can browse the festival's history, see who donated each idol, view photo galleries in an in-site lightbox, donate through a UPI card, and send advice or concerns to the committee. Organizers manage all content from a password-protected admin dashboard.
+
+---
+
+## ✨ Features
+
+- ⏳ **Hero section** with a live countdown to the festival date
+- 🖼️ **Year-by-year idol gallery** with idol donor credit and an in-site photo lightbox
+- 🌊 **Nimarjanam (immersion) albums** rendered inside the site
+- 🍬 **Laddu auction highlights**
+- 👥 **Group photos and member grid**
+- 💸 **UPI donate card**
+- 📍 **Find Us / contact section**
+- 💬 **Advice and concern form** for the community
+- 🔐 **Admin dashboard** to edit every section, upload images, and export/import a JSON backup
+- 🎬 **Smooth scroll animations** and a fully responsive layout
+
+---
+
+## 🛠️ Tech Stack
+
+- **Frontend:** React
+- **Build Tool:** Vite
+- **Styling:** Tailwind CSS, PostCSS
+- **State / Content:** React Context (`ContentContext`, `AuthContext`)
+- **Hosting:** Vercel
+- **Package Manager:** pnpm
+
+<!-- VERIFY: add Supabase, Cloudinary, or Telegram bot here only if the site actually uses them (see the supabase/ and api/ folders). -->
+
+---
+
+## 📁 Folder Structure
+
+```
+ekadanta-mandap/
+├── api/                     # Serverless functions
+├── supabase/                # Database setup / migrations
+├── docs/                    # Extra documentation (setup guides, screenshots)
+├── src/
+│   ├── config.js            # Admin password + storage keys
+│   ├── data/
+│   │   └── defaultContent.js    # Starting placeholder content
+│   ├── context/
+│   │   ├── ContentContext.jsx   # Content read/write
+│   │   └── AuthContext.jsx      # Admin login state
+│   ├── components/          # Public site sections
+│   │   └── admin/           # Image and gallery uploaders for the dashboard
+│   └── pages/
+│       ├── AdminLogin.jsx       # Password screen
+│       └── AdminDashboard.jsx   # Tabbed content editor
+├── index.html
+├── vite.config.js
+├── tailwind.config.js
+├── postcss.config.js
+├── vercel.json
+└── package.json
 ```
 
-Open the printed local URL. The public site is at `/`. The admin login is
-at `/admin/login`.
+---
 
-## 2. Set your own admin password (do this first!)
+## ⚙️ Installation
 
-Open `src/config.js` and change:
+1. **Clone the repository:**
 
-```js
-export const ADMIN_PASSWORD = "changeme123";
+   ```bash
+   git clone https://github.com/vinay6616/ekadanta-mandap.git
+   cd ekadanta-mandap
+   ```
+
+2. **Install dependencies:**
+
+   ```bash
+   pnpm install
+   ```
+
+3. **Start the development server:**
+
+   ```bash
+   pnpm dev
+   ```
+
+   Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+---
+
+## 🔑 Environment Variables
+
+<!-- VERIFY: replace the names below with the variables your project really uses, or delete this section if none are needed. -->
+
+Copy `.env.example` to `.env` and fill in your own values:
+
+```env
+VITE_EXAMPLE_KEY=your_value_here
 ```
 
-to a password only you know. This is a simple, single-admin, client-side
-gate - good enough to stop normal visitors from finding or using the edit
-screens, but not bank-grade security (anyone who inspects the site's JS can
-find the string). If you need stronger protection later, swap
-`src/context/AuthContext.jsx` for a real login provider (Supabase Auth,
-Firebase Auth, Clerk, etc.) - no other file needs to change.
+> ⚠️ Never commit your `.env` file. Only `.env.example` (with empty values) belongs in the repository.
 
-## 3. Editing content
+---
 
-Go to `/admin/login`, enter your password, then use the dashboard tabs:
+## 🔐 Admin Dashboard
 
-- **Site & Hero** - group name, logo, Instagram link, hero background,
-  tagline, and the countdown target date/time.
-- **Idols** - add/remove a card per year, set the year, date, **who
-  donated the idol**, cover photo, and upload as many gallery photos as
-  you like (these open in an in-site lightbox when a visitor clicks
-  "View gallery" - no Google Photos link needed).
-- **Nimarjanam**, **Winners**, **Laddu Auction**, **The Gang**,
-  **Members**, **Donate**, **Find Us** - same pattern: simple forms,
-  image upload buttons, add/remove buttons for list items.
-- **Messages** - shows advice/concern submissions from the public form.
-- **Settings** - export/import a JSON backup of all your content, or
-  reset everything back to the placeholder content.
+1. Open `src/config.js` and **change the default admin password** before deploying.
+2. Go to `/admin/login` and enter your password.
+3. Use the dashboard tabs to manage content:
 
-Every change saves automatically to the browser's local storage - there is
-no "Publish" step to forget.
+| Tab | What you can manage |
+|---|---|
+| **Site & Hero** | Group name, logo, Instagram link, hero background, tagline, countdown date |
+| **Idols** | A card per year: date, idol donor, cover photo, and gallery photos |
+| **Nimarjanam** | Immersion albums and photos |
+| **Laddu Auction** | Auction highlights |
+| **The Gang / Members** | Group photos and member list |
+| **Donate** | UPI details |
+| **Find Us** | Contact and location |
+| **Messages** | Advice and concerns submitted from the public form |
+| **Settings** | Export / import a JSON backup, or reset to placeholder content |
 
-## 4. Where images live
+> ℹ️ The current admin login is a simple client-side gate. It keeps casual visitors out, but it is not bank-grade security. See the [Roadmap](#-roadmap) for the planned upgrade.
 
-Uploaded photos are compressed and stored as embedded data directly in the
-browser's storage (no server needed to get started). This keeps things
-simple, but:
+---
 
-- It only persists **on the device/browser you edited from**, and only
-  until that browser's site data is cleared.
-- Storage has a size limit (a few MB), so very large photo albums may hit
-  the limit - if that happens, export a backup, remove a few old images,
-  and consider moving to an image host (see below).
-
-**For a real multi-device / permanent setup**, once you're happy with the
-design, connect a small hosted backend and image storage - e.g.
-[Supabase](https://supabase.com) (free tier) or
-[Cloudinary](https://cloudinary.com) for images. Ask your AI app builder
-(Dyad, etc.) to "wire ContentContext.jsx and ImageUploader/GalleryUploader
-to Supabase" and it can do that on top of this same UI, without touching
-your section designs.
-
-## 5. Deploying
+## 🌍 Deployment
 
 Build a static bundle:
 
 ```bash
-npm run build
+pnpm build
 ```
 
-This outputs a `dist/` folder you can deploy to Netlify, Vercel, GitHub
-Pages, or any static host, or import straight into Dyad to continue
-building.
+This creates a `dist/` folder that can be deployed to Vercel, Netlify, GitHub Pages, or any static host. This project is deployed on **Vercel**, and `vercel.json` holds the routing configuration.
 
-## 6. Project structure
+---
 
-```
-src/
-  config.js                  admin password + storage keys
-  data/defaultContent.js     starting placeholder content
-  context/ContentContext.jsx content read/write (localStorage)
-  context/AuthContext.jsx    admin login state
-  components/                public site sections
-  components/admin/          image/gallery uploaders used in the dashboard
-  pages/AdminLogin.jsx       password screen
-  pages/AdminDashboard.jsx   tabbed content editor
-```
+## 📌 Roadmap
 
-## 7. Things intentionally different from a typical clone
+- [ ] Store content in a database (e.g. Supabase) so edits are visible to all visitors, not only the browser that made them
+- [ ] Replace the client-side password with real authentication (Supabase Auth)
+- [ ] Move image uploads to cloud storage
+- [ ] Add a GitHub Actions workflow to run a build check on every push
+- [ ] Add unit tests for key components
+- [ ] Add a Telugu / English language toggle
 
-- **Idol "donor" replaces "sponsor"** everywhere in the idols section.
-- **No Sponsors section** - removed entirely, not just hidden.
-- **In-site photo galleries** - "View Gallery" opens a lightbox of photos
-  you uploaded yourself, instead of linking out to Google Photos.
-- **Single admin, password-gated dashboard** - only someone with the
-  password (just you, once you change it) can reach `/admin`.
+---
+
+## 👨‍💻 Author
+
+**Vinay**
+
+---
+
+<p align="center">Made with ❤️ for the community. Ganpati Bappa Morya! 🙏</p>
